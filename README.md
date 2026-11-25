@@ -4,15 +4,15 @@ English · [Simplified Chinese](README.zh-CN.md)
 
 > ## ⚠ Clone this next to its sibling repos
 
-This crate depends on `flare-proto` by **path**, at `../flare-protocol`. Cloning this
+This crate depends on `flare-proto` by **path**, at `../flare-im-protocol`. Cloning this
 repository on its own does not build — `cargo metadata` fails before it reaches your
 code, with an error naming an internal workspace member that tells you nothing about
 the real cause.
 
 ```bash
 mkdir flare && cd flare
-git clone https://github.com/flare-im/flare-protocol.git
-git clone https://github.com/flare-im/flare-server-runtime.git
+git clone https://github.com/flare-im/flare-im-protocol.git
+git clone https://github.com/flare-im/flare-im-server-runtime.git
 cd flare-server-core && cargo check
 ```
 
@@ -173,16 +173,16 @@ Licensed under the [Apache License, Version 2.0](LICENSE).
 
 | Goal | Start here |
 | --- | --- |
-| Start a Core messaging server | [Core quickstart](https://github.com/flare-im/flare-core-server/blob/main/docs/QUICKSTART.md) |
-| Connect your own identity provider | [Core authentication and token issuance](https://github.com/flare-im/flare-core-server/blob/main/docs/AUTH-TOKEN-ISSUANCE.md) |
-| Add business rules around messaging | [Core hook contract](https://github.com/flare-im/flare-core-server/blob/main/docs/HOOK-PLUGIN-CONTRACT.md) |
+| Start a Core messaging server | [Core quickstart](https://github.com/flare-im/flare-im-core-server/blob/main/docs/QUICKSTART.md) |
+| Connect your own identity provider | [Core authentication and token issuance](https://github.com/flare-im/flare-im-core-server/blob/main/docs/AUTH-TOKEN-ISSUANCE.md) |
+| Add business rules around messaging | [Core hook contract](https://github.com/flare-im/flare-im-core-server/blob/main/docs/HOOK-PLUGIN-CONTRACT.md) |
 | Build an IM interface | [Flare UI](https://github.com/flare-im/flare-im-design) |
 | Report a security issue | [Security policy](.github/SECURITY.md) |
 
 ## Identity and Social Features
 
-The open-source Core provides messaging infrastructure. You can connect your own identity and business logic through the Core authentication and hook contracts. Flare Social is maintained separately and provides accounts, contacts, group management, and moments. See the [Core governance policy](https://github.com/flare-im/flare-core-server/blob/main/.github/GOVERNANCE.md) for the open-source boundary.
+The open-source Core provides messaging infrastructure. You can connect your own identity and business logic through the Core authentication and hook contracts. Flare Social is maintained separately and provides accounts, contacts, group management, and moments. See the [Core governance policy](https://github.com/flare-im/flare-im-core-server/blob/main/.github/GOVERNANCE.md) for the open-source boundary.
 
 ## Where to Extend the Stack
 
-Use this repository for infrastructure shared by server processes. [Core](https://github.com/flare-im/flare-core-server) owns messaging behavior, and [Plugin DevKit](https://github.com/flare-im/flare-plugin-devkit) owns the public plugin host contract.
+Use this repository for infrastructure shared by server processes. [Core](https://github.com/flare-im/flare-im-core-server) owns messaging behavior, and [Plugin DevKit](https://github.com/flare-im/flare-im-plugin-sdk) owns the public plugin host contract.

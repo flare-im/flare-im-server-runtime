@@ -14,8 +14,8 @@ edition = "2024"
 rust-version = "1.94.0"
 authors = ["Flare Team"]
 license = "Apache-2.0"
-repository = "https://github.com/flare-im/flare-server-runtime"
-homepage = "https://github.com/flare-im/flare-server-runtime"
+repository = "https://github.com/flare-im/flare-im-server-runtime"
+homepage = "https://github.com/flare-im/flare-im-server-runtime"
 
 [workspace.dependencies]
 # ===== 异步运行时 =====
@@ -92,7 +92,7 @@ flare-core-messaging = { version = "1.1.1", path = "flare-core-messaging" }
 flare-core-runtime = { version = "1.1.1", path = "flare-core-runtime" }
 
 # ===== Proto =====
-flare-proto = { version = "2.2.0", path = "../flare-protocol-grpc/crates/flare-proto" }
+flare-proto = { version = "2.2.0", path = "../flare-im-protocol-grpc/crates/flare-proto" }
 
 [package]
 name = "flare-server-core"
