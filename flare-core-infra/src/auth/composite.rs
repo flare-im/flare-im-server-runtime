@@ -118,12 +118,12 @@ mod tests {
     fn composite_accepts_primary_and_trusted_issuer() {
         let primary = Arc::new(TokenService::new("im-secret", "flare-im-core", 3600));
         let composite = CompositeTokenValidator::new(primary.clone())
-            .with_trusted_issuer("social-secret", "flare-social");
+            .with_trusted_issuer("social-secret", "flare-im");
 
         let im_token = primary
             .generate_token("usr_a", None, Some("default"))
             .expect("im token");
-        let social = TokenService::new("social-secret", "flare-social", 3600);
+        let social = TokenService::new("social-secret", "flare-im", 3600);
         let social_token = social
             .generate_token("usr_b", None, Some("default"))
             .expect("social token");

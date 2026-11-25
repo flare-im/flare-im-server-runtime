@@ -691,7 +691,7 @@ mod tests {
         let token_service = Arc::new(TokenService::new(secret, "flare-im-core", 3600));
         let composite = CompositeTokenValidator::new(token_service.clone()).with_trusted_issuer(
             "social-secret-with-more-than-32-bytes-long!",
-            "flare-social",
+            "flare-im",
         );
         let local = CoreJwtTokenValidator::new(composite.clone());
 

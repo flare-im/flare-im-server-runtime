@@ -100,7 +100,7 @@ Context 才带令牌，元数据身份或匿名上下文不转发任何东西。
 
 ### Staff 权限门禁
 
-Core 侧与 Social `flare-social-common::auth` 同一规则：
+Core 侧与 Social `flare-im-common::auth` 同一规则：
 
 ```rust,ignore
 use flare_server_core::{require_staff_permission, require_staff_permission_any, staff_claims};
