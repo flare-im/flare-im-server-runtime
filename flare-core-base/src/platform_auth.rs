@@ -1,7 +1,7 @@
 //! Control-Plane assertion wire constants shared by both sides of the boundary.
 //!
-//! The platform Control Plane (flare-social-server) signs control assertions; the Core
-//! data plane (flare-core-server) verifies them. The two sides live in separate
+//! The platform Control Plane (flare-im-server) signs control assertions; the Core
+//! data plane (flare-im-core-server) verifies them. The two sides live in separate
 //! repositories and may not depend on each other, so these constants were historically
 //! duplicated in both. This module is now the single source of truth: it lives in the
 //! one crate both sides already depend on (`flare-core-base`), keeping the issuer,
