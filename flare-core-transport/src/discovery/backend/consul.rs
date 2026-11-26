@@ -32,7 +32,7 @@ static CONSUL_DISCOVER_CACHE: LazyLock<Mutex<HashMap<String, DiscoverCacheEntry>
 
 fn discover_cache_ttl() -> Duration {
     Duration::from_secs(
-        std::env::var("CONSUL_DISCOVER_CACHE_TTL_SECS")
+        std::env::var("FLARE_CORE_CONSUL_DISCOVER_CACHE_TTL_SECS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .filter(|&v| v > 0)
@@ -373,7 +373,7 @@ impl DiscoveryBackend for ConsulBackend {
         // 所以给一个显式的对外地址入口：容器编排里把它设成服务名（compose 网络的
         // DNS 能解析），不设时保持原行为，单机部署不受影响。
         let service_ip = instance.address.ip();
-        let advertise_host = std::env::var("SERVICE_ADVERTISE_HOST")
+        let advertise_host = std::env::var("FLARE_CORE_SERVICE_ADVERTISE_HOST")
             .ok()
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty());
@@ -392,9 +392,9 @@ impl DiscoveryBackend for ConsulBackend {
 
         // 构建健康检查配置
         // 对于 gRPC 服务，默认使用 TTL 检查（因为可能没有 HTTP 健康检查端点）
-        // 如果设置了 CONSUL_USE_HTTP_CHECK 环境变量，则使用 HTTP 检查
+        // 如果设置了 FLARE_CORE_CONSUL_USE_HTTP_CHECK 环境变量，则使用 HTTP 检查
         let check_id = format!("service:{}", instance.instance_id);
-        let check = if std::env::var("CONSUL_USE_HTTP_CHECK").is_ok() {
+        let check = if std::env::var("FLARE_CORE_CONSUL_USE_HTTP_CHECK").is_ok() {
             // HTTP 健康检查模式
             serde_json::json!({
                 "HTTP": format!("http://{}:{}/health", service_address, instance.address.port()),
@@ -413,7 +413,7 @@ impl DiscoveryBackend for ConsulBackend {
             // - 宽松模式：心跳 30s，TTL 60s（故障检测 < 60s，适合非关键服务）
             //
             // TTL 应该是心跳间隔的 2-2.5 倍，确保网络抖动时不会误判
-            let ttl_seconds = std::env::var("CONSUL_TTL_SECONDS")
+            let ttl_seconds = std::env::var("FLARE_CORE_CONSUL_TTL_SECONDS")
                 .ok()
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(45); // 默认 45 秒（平衡模式）
@@ -534,7 +534,7 @@ impl DiscoveryBackend for ConsulBackend {
     }
 }
 
-/// `CONSUL_PASSING_ONLY`：发现时是否只要健康检查通过的实例。默认只要通过的——否则健康检查已经
+/// `FLARE_CORE_CONSUL_PASSING_ONLY`：发现时是否只要健康检查通过的实例。默认只要通过的——否则健康检查已经
 /// 失败、但还没到 `DeregisterCriticalServiceAfter` 的实例（宕机的网关最长要等 TTL × 2）仍会被选中，
 /// 调用方一直往死实例上连。显式设 `false`/`0`/`no`/`off` 才返回全部实例（排查用）。
 fn passing_only_from(value: Option<&str>) -> bool {
@@ -589,7 +589,11 @@ impl ConsulBackend {
         version: Option<&str>,
         tags: Option<&HashMap<String, String>>,
     ) -> Result<Vec<ServiceInstance>, Box<dyn std::error::Error + Send + Sync>> {
-        let passing_only = passing_only_from(std::env::var("CONSUL_PASSING_ONLY").ok().as_deref());
+        let passing_only = passing_only_from(
+            std::env::var("FLARE_CORE_CONSUL_PASSING_ONLY")
+                .ok()
+                .as_deref(),
+        );
 
         let url = format!("{}/v1/health/service/{}", self.consul_url, service_type);
         let mut query_params = vec![];

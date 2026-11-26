@@ -1,8 +1,8 @@
 # Cell 内部签名上下文
 
 `SignedContextLayer` 是需要可信 actor/tenant 的 gRPC 服务入口。签发端持
-`FLARE_INTERNAL_CTX_SIGNING_KEY`（Ed25519 PKCS#8 私钥），校验端只持
-`FLARE_INTERNAL_CTX_PUBLIC_KEY`（SPKI 公钥）。密钥按 Cell 配置；不要向前端或仅校验的服务
+`FLARE_CORE_INTERNAL_CTX_SIGNING_KEY`（Ed25519 PKCS#8 私钥），校验端只持
+`FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`（SPKI 公钥）。密钥按 Cell 配置；不要向前端或仅校验的服务
 分发私钥。
 
 入站只从 `x-flare-ctx` 建立身份。令牌固定 `iss=flare-internal`、
@@ -79,14 +79,14 @@ Context 才带令牌，元数据身份或匿名上下文不转发任何东西。
 签发端可以声明自己的密钥 id：`SignedContextSigner::from_private_key(..)?.with_kid("gateway")?`
 把 `kid` 写进 JWT 头。校验端持一个 `KeySet`（kid → 公钥）：
 
-- `FLARE_INTERNAL_CTX_PUBLIC_KEYS`：JSON 对象 `{"gateway": "<SPKI PEM 或 base64>", "hook": ...}`，
+- `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS`：JSON 对象 `{"gateway": "<SPKI PEM 或 base64>", "hook": ...}`，
   或一个目录，目录里每个组件一个 `<kid>.pem`（或 `.pub`）文件。
-- `FLARE_INTERNAL_CTX_PUBLIC_KEY`：单把 Cell 公钥，登记为 `kid=legacy`；没有 `kid` 头的令牌按
+- `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`：单把 Cell 公钥，登记为 `kid=legacy`；没有 `kid` 头的令牌按
   它校验。
 - 两个都设时组件集叠加在 legacy 之上；都不设时 `SignedContextVerifier::from_env()` 报错，
   `from_env_optional()` 回 `None`。
 
-只有单钥部署（只设 `FLARE_INTERNAL_CTX_PUBLIC_KEY`）时，令牌里任何 kid 都回落到这把钥：
+只有单钥部署（只设 `FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY`）时，令牌里任何 kid 都回落到这把钥：
 组件密钥由 flarectl 生成之前（R6-2）kid 钉死只是名义上的；R6-4 删除这条回落。只要集合里
 出现任何一把组件钥，未登记的 kid 一律拒绝。
 

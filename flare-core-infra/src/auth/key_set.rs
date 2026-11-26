@@ -16,10 +16,10 @@ use jsonwebtoken::DecodingKey;
 use super::token::ed25519_public_decoding_key;
 
 /// The single Cell public key (SPKI PEM, base64 PEM or base64 DER), registered as [`LEGACY_KID`].
-pub const INTERNAL_CTX_PUBLIC_KEY_ENV: &str = "FLARE_INTERNAL_CTX_PUBLIC_KEY";
+pub const INTERNAL_CTX_PUBLIC_KEY_ENV: &str = "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY";
 /// The component key set: a JSON object `{"<kid>": "<key material>"}`, or the path of a directory
 /// holding one `<kid>.pem` (or `<kid>.pub`) file per component.
-pub const INTERNAL_CTX_PUBLIC_KEYS_ENV: &str = "FLARE_INTERNAL_CTX_PUBLIC_KEYS";
+pub const INTERNAL_CTX_PUBLIC_KEYS_ENV: &str = "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS";
 /// Key id of the single-key deployment, and of tokens whose header names no kid.
 pub const LEGACY_KID: &str = "legacy";
 

@@ -997,7 +997,7 @@ mod tests {
     /// 真实 JetStream 上的延迟重投：`nack_with_delay` 让 broker 到期后才重投，`nack` 立即
     /// 重投；两次重投的 `retry_count` 都按投递次数递增。
     #[tokio::test]
-    #[ignore = "requires a running NATS JetStream at FLARE_TEST_NATS_URL (default nats://127.0.0.1:4222)"]
+    #[ignore = "requires a running NATS JetStream at FLARE_CORE_TEST_NATS_URL (default nats://127.0.0.1:4222)"]
     async fn jetstream_redelivers_a_delayed_nak_only_after_the_delay() {
         use std::time::{Duration, Instant};
 
@@ -1044,7 +1044,7 @@ mod tests {
             }
         }
 
-        let url = std::env::var("FLARE_TEST_NATS_URL")
+        let url = std::env::var("FLARE_CORE_TEST_NATS_URL")
             .unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
         let suffix = uuid::Uuid::new_v4().simple().to_string();
         let stream_name = format!("FLARE_TEST_DELAYED_NAK_{suffix}");

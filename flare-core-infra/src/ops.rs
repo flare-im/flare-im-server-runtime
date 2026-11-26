@@ -71,7 +71,7 @@ impl RuntimeProbe {
         component: &'static str,
         inventory: impl Fn() -> Option<Inventory> + Send + Sync + 'static,
     ) -> anyhow::Result<Option<Self>> {
-        match std::env::var("FLARE_OPS_READ_TOKEN") {
+        match std::env::var("FLARE_CORE_OPS_READ_TOKEN") {
             Err(std::env::VarError::NotPresent) => Ok(None),
             Err(_) => anyhow::bail!("invalid ops read token encoding"),
             Ok(mut token) => {

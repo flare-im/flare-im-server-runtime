@@ -326,7 +326,7 @@ mod tests {
     async fn actual_pg_excludes_reuse_and_lost_owner_stops_generation() -> anyhow::Result<()> {
         use std::str::FromStr;
         let options = sqlx::postgres::PgConnectOptions::from_str(&std::env::var(
-            "FLARE_ID_LEASE_TEST_PG_URL",
+            "FLARE_CORE_ID_LEASE_TEST_PG_URL",
         )?)?;
         anyhow::ensure!(
             options.get_database() == Some("id_lease_test")

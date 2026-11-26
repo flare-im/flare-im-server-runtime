@@ -41,7 +41,7 @@ const NO_SECRET_HINT: &str = "\
     cd flare-im-core
     export FLARE_TOKEN_SECRET=\"$(cat logs/.dev-token-secret)\"
 
-然后重新运行本工具。若你自行指定过 FLARE_API_GATEWAY_TOKEN_SECRET，
+然后重新运行本工具。若你自行指定过 FLARE_CORE_API_GATEWAY_TOKEN_SECRET，
 请改用那把密钥。";
 const DEFAULT_ISSUER: &str = "flare-im-core";
 const DEFAULT_TTL_SECS: u64 = 24 * 3600;

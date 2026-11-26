@@ -302,7 +302,7 @@ mod tests {
     }
 
     /// Explicit local-PostgreSQL component test, never part of default tests.
-    /// Requires FLARE_PG_ACQUIRE_TEST_DATABASE_URL; performs SELECT only, forces
+    /// Requires FLARE_CORE_PG_ACQUIRE_TEST_DATABASE_URL; performs SELECT only, forces
     /// read-only sessions, owns its pool, and has a 10 s total test deadline.
     /// It neither creates/drops databases nor proves production gateway/SLOs.
     #[tokio::test]
@@ -311,7 +311,7 @@ mod tests {
         use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
         use std::str::FromStr;
 
-        let url = std::env::var("FLARE_PG_ACQUIRE_TEST_DATABASE_URL")
+        let url = std::env::var("FLARE_CORE_PG_ACQUIRE_TEST_DATABASE_URL")
             .unwrap_or_else(|_| panic!("local PostgreSQL test URL must be explicitly supplied"));
         let options = PgConnectOptions::from_str(&url)
             .unwrap_or_else(|_| panic!("invalid local PostgreSQL test configuration"));

@@ -38,7 +38,7 @@ use flare_core_base::config::LayeredConfig;
 let layered = LayeredConfig::from_optional_toml(Some(Path::new("config/services/capability.toml")));
 
 let timeout_ms = layered
-    .resolve_u64("FLARE_CAPABILITY_PLUGIN_CALL_TIMEOUT_MS", "capability_runtime.plugin_call_timeout_ms")
+    .resolve_u64("FLARE_CORE_CAPABILITY_PLUGIN_CALL_TIMEOUT_MS", "capability_runtime.plugin_call_timeout_ms")
     .unwrap_or(5000);
 ```
 
