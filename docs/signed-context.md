@@ -92,7 +92,7 @@ Context 才带令牌，元数据身份或匿名上下文不转发任何东西。
 
 `require_staff_kid(["gateway"])` 把 `Staff` 上下文钉到指定组件：别的组件签的 `Staff` 一律
 `UNAUTHENTICATED`，其余 actor 类型不受影响。Core 的管理面（admin-gateway 与它的四个下游）
-只收网关签的 `Staff`；被攻破的 Social 服务拿不到 gateway 钥，伪造不了员工身份。
+只收网关签的 `Staff`；被攻破的 IM Server 服务拿不到 gateway 钥，伪造不了员工身份。
 验签后的 `SignedContextClaims::kid` 与 actor 属性 `kid` 记录实际命中的组件。
 
 `SignedContextIdentity::with_trace_id` 把发起请求的追踪号签进令牌（最长 128 字节），校验端
@@ -100,7 +100,7 @@ Context 才带令牌，元数据身份或匿名上下文不转发任何东西。
 
 ### Staff 权限门禁
 
-Core 侧与 Social `flare-im-common::auth` 同一规则：
+Core 侧与 IM Server `flare-im-common::auth` 同一规则：
 
 ```rust,ignore
 use flare_server_core::{require_staff_permission, require_staff_permission_any, staff_claims};
@@ -114,6 +114,6 @@ let claims = require_staff_permission(&ctx, permission::USERS_KICK)?;
 
 `flare_core_infra::auth::core_admin` 是 Core 管理面的路由表：每条路由的方法、相对管理根的路径
 模式、权限码（`core:conversations:read`、`core:users:kick`、`core:hooks:write` 等）、是否写、
-是否仅平台员工。Social 网关 admin 分区用 `resolve(method, path)` 决定要签进 Staff 上下文的权限码，
+是否仅平台员工。IM Server 网关 admin 分区用 `resolve(method, path)` 决定要签进 Staff 上下文的权限码，
 Core admin-gateway 用同一张表校验收到的码；两端共用一份，不会漂移。
 

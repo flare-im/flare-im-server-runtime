@@ -52,7 +52,7 @@ impl RuntimeProbe {
         inventory: impl Fn() -> Option<Inventory> + Send + Sync + 'static,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
-            matches!(component, "platform" | "social-gateway" | "core-admin"),
+            matches!(component, "platform" | "im-gateway" | "core-admin"),
             "invalid ops component"
         );
         anyhow::ensure!(

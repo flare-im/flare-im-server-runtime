@@ -1,6 +1,6 @@
 //! The Core admin surface as a route contract shared by both of its ends (v4 R3).
 //!
-//! The Social gateway admin partition resolves `/admin/v1/apps/{app}/<path>` with this table to
+//! The IM Server gateway admin partition resolves `/admin/v1/apps/{app}/<path>` with this table to
 //! sign the route's permission code into the Staff context it forwards; Core `admin-gateway`
 //! resolves `/api/v1/admin/<path>` with the same table to check that code. One table, so the two
 //! cannot drift: a route either exists here with its code, or it is not an admin route.
@@ -208,7 +208,7 @@ pub const ROUTES: &[CoreAdminRoute] = &[
     ),
     read("GET", "/plugins", PLUGINS_READ),
     // `plugin-registry`, because the partition serves platform routes under `/admin/v1/` and
-    // `/admin/v1/plugins/**` is the Social catalog.
+    // `/admin/v1/plugins/**` is the IM Server catalog.
     platform_read("GET", "/platform/plugin-registry/versions", PLUGINS_READ),
     platform_write(
         "POST",

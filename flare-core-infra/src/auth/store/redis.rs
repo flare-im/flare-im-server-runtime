@@ -134,7 +134,7 @@ impl TokenStore for RedisTokenStore {
             .get_connection()
             .map_err(|err| anyhow!("failed to get redis connection: {err}"))?;
         // Only an explicit revocation counts. Tokens from a trusted signer outside
-        // Core (Social's IM connect tokens) are never registered here, so a missing
+        // Core (the IM Server's connect tokens) are never registered here, so a missing
         // active key is not a revocation; pre-v2 revocations still apply.
         let revoked: usize = conn
             .exists(&[self.revoked_key(jti), self.legacy_revoked_key(jti)][..])

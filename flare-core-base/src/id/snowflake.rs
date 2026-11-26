@@ -135,7 +135,7 @@ mod tests {
     }
 
     #[test]
-    fn prefixed_length_fits_social_format() {
+    fn prefixed_length_fits_business_format() {
         let generator = SnowflakeGenerator::new(0, 0).expect("generator");
         let id = generator.next_id_string().expect("id");
         let user_id = format!("usr_{id}");

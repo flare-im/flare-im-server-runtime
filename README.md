@@ -19,7 +19,7 @@ cd flare-server-core && cargo check
 
 ## Integration Boundary
 
-The open-source stack provides business-neutral messaging and pluggable authentication. Use the Core quickstart with a locally signed token or integrate your identity service through the Core authentication contract. Flare IM provides account and social features in a separate stack. See [Governance](.github/GOVERNANCE.md) for the boundary.
+The open-source stack provides business-neutral messaging and pluggable authentication. Use the Core quickstart with a locally signed token or integrate your identity service through the Core authentication contract. Flare IM provides account, contact and group features in a separate stack. See [Governance](.github/GOVERNANCE.md) for the boundary.
 
 
 [![Crates.io](https://img.shields.io/crates/v/flare-server-core.svg)](https://crates.io/crates/flare-server-core)
@@ -179,7 +179,7 @@ Licensed under the [Apache License, Version 2.0](LICENSE).
 | Build an IM interface | [Flare UI](https://github.com/flare-im/flare-im-design) |
 | Report a security issue | [Security policy](.github/SECURITY.md) |
 
-## Identity and Social Features
+## Identity and Business Features
 
 The open-source Core provides messaging infrastructure. You can connect your own identity and business logic through the Core authentication and hook contracts. Flare IM is maintained separately and provides accounts, contacts, group management, and moments. See the [Core governance policy](https://github.com/flare-im/flare-im-core-server/blob/main/.github/GOVERNANCE.md) for the open-source boundary.
 

@@ -5,7 +5,7 @@ use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
 
 use super::token::{TokenClaims, TokenService};
 
-/// 额外信任的 JWT 发行方（如 Social 登录签发的 access_token）。
+/// 额外信任的 JWT 发行方（如 IM Server 登录签发的 access_token）。
 #[derive(Debug, Clone)]
 pub struct TrustedIssuer {
     issuer: String,
@@ -118,22 +118,25 @@ mod tests {
     fn composite_accepts_primary_and_trusted_issuer() {
         let primary = Arc::new(TokenService::new("im-secret", "flare-im-core", 3600));
         let composite = CompositeTokenValidator::new(primary.clone())
-            .with_trusted_issuer("social-secret", "flare-im");
+            .with_trusted_issuer("business-secret", "flare-im");
 
         let im_token = primary
             .generate_token("usr_a", None, Some("default"))
             .expect("im token");
-        let social = TokenService::new("social-secret", "flare-im", 3600);
-        let social_token = social
+        let business = TokenService::new("business-secret", "flare-im", 3600);
+        let business_token = business
             .generate_token("usr_b", None, Some("default"))
-            .expect("social token");
+            .expect("business token");
 
         assert_eq!(
             composite.validate_token(&im_token).expect("im").sub,
             "usr_a"
         );
         assert_eq!(
-            composite.validate_token(&social_token).expect("social").sub,
+            composite
+                .validate_token(&business_token)
+                .expect("business")
+                .sub,
             "usr_b"
         );
     }

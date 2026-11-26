@@ -269,7 +269,7 @@ pub fn staff_claims(ctx: &Context) -> Option<&SignedContextClaims> {
 /// The RPC gate of a Staff-only operation: the verified claims must name a `Staff` actor whose
 /// signed `permission` is exactly `permission`. An unverified context is `UNAUTHENTICATED`; a
 /// verified non-staff actor or another permission is `PERMISSION_DENIED`. The same rule the
-/// Social services apply (`flare-im-common::auth::require_staff_permission`).
+/// IM Server services apply (`flare-im-common::auth::require_staff_permission`).
 pub fn require_staff_permission<'a>(
     ctx: &'a Context,
     permission: &str,

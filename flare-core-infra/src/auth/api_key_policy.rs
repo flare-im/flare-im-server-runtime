@@ -1,5 +1,5 @@
 //! Local API Key policy checks shared by data planes. No Control network access,
-//! database ownership, IM/Social scope vocabulary or End User fallback here.
+//! database ownership, business scope vocabulary or End User fallback here.
 use super::api_key::{ApiKeyKind, ApiKeyPepper, ApiKeyToken};
 use ipnet::IpNet;
 use std::net::IpAddr;

@@ -25,11 +25,11 @@ pub const LEGACY_KID: &str = "legacy";
 
 /// Key ids of the components that sign the internal context.
 pub mod kid {
-    /// The Social gateway: user requests and the admin partition's Staff context.
+    /// The IM Server gateway: user requests and the admin partition's Staff context.
     pub const GATEWAY: &str = "gateway";
     /// Hook executors calling back into the Cell.
     pub const HOOK: &str = "hook";
-    /// The Social IM bridge.
+    /// The IM Server bridge to Core.
     pub const BRIDGE: &str = "bridge";
     /// Core message ingest.
     pub const INGEST: &str = "ingest";

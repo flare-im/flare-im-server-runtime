@@ -1217,12 +1217,8 @@ mod tests {
             .clone()
             .with_scope("identity-facts.v1", "workload_facts")
             .unwrap();
-        let identity = SignedContextIdentity::new(
-            SignedActorType::Service,
-            "social-hook",
-            "app-1",
-            "request-1",
-        );
+        let identity =
+            SignedContextIdentity::new(SignedActorType::Service, "im-hook", "app-1", "request-1");
         let standard = signer.sign(&identity).unwrap();
         let workload = workload_signer.sign(&identity).unwrap();
         assert!(verifier.verify(&standard).is_ok());

@@ -12,7 +12,7 @@ The only accepted wire shape is `flr_{live|test}_{key_id}_{secret}`:
 The digest is SHA-256 of the32 decoded pepper bytes followed by the32 decoded
 secret bytes, not their textual encodings. The dedicated verifier pepper has no
 default and must be independently randomly generated; never reuse the Control,
-Cell context, or end-user JWT key. Control and authorized Social/Core verifiers
+Cell context, or end-user JWT key. Control and authorized IM Server/Core verifiers
 need the same pepper; Nginx and the Management-only Gateway do not. Only its
 SHA-256 configuration fingerprint may accompany projected credential metadata.
 A fingerprint mismatch must fail closed. P0 must back up this installation secret;
@@ -74,7 +74,7 @@ is explicitly serializable hash-only input, never a token/pepper; validate it
 again before authorization. Unknown/missing JSON fields are rejected, Debug
 redacts material, and validated snapshots expose no mutable records.
 
-Core and Social own their separate PG adapters and signed-worker RPCs; this
+Core and the IM Server own their separate PG adapters and signed-worker RPCs; this
 shared module has no Proto/SQLx dependency, lifecycle authority or tenant
 availability fallback. Its four test groups include storage-to-policy roundtrip
 and disabled/revoked rejection. Gateway cache/loaders and Platform endpoints
@@ -85,7 +85,7 @@ remain separate required work.
 `auth::credential_verifier` supplies `LocalCredentialReader` and a fixed-policy
 `CachedApiKeyVerifier`. The business-neutral port accepts only hash-only records
 atomically read with app binding and positive version on the local primary.
-Core/Social own the adapters; neither this module nor the adapters call Control.
+Core/IM Server own the adapters; neither this module nor the adapters call Control.
 Do not point this reader at a lagging replica. Corrupt/mismatched rows fail closed.
 
 Only selectors/grants are cached, never raw tokens, peppers or accepted identities.
@@ -98,7 +98,7 @@ not a default tenant or End User fallback. No raw record escapes verification.
 
 Eight deterministic/paused-clock groups cover expiry on hits, revoke/disable,
 unknown/malformed/flooded IDs, simultaneous misses, read saturation/timeout,
-capacity eviction and independent request-policy checks. Core/Social additionally
+capacity eviction and independent request-policy checks. Core/IM Server additionally
 run real signed gRPC→PG→cached auth→empty revoke/restart tests. The1s bound starts
 at **local projection commit**, not the Control mutation; upstream outbox lag and
 reconciliation must still be measured. Tenant/feature/resource gates must run
