@@ -689,10 +689,8 @@ mod tests {
     async fn only_signature_valid_tokens_are_reported_as_expired() {
         let secret = "a-strong-shared-secret-with-more-than-32-bytes!";
         let token_service = Arc::new(TokenService::new(secret, "flare-im-core", 3600));
-        let composite = CompositeTokenValidator::new(token_service.clone()).with_trusted_issuer(
-            "social-secret-with-more-than-32-bytes-long!",
-            "flare-im",
-        );
+        let composite = CompositeTokenValidator::new(token_service.clone())
+            .with_trusted_issuer("social-secret-with-more-than-32-bytes-long!", "flare-im");
         let local = CoreJwtTokenValidator::new(composite.clone());
 
         assert!(composite.is_expired(&expired_core_token(secret)));
