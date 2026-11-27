@@ -300,89 +300,18 @@ impl ServiceRegistry {
             let mut consecutive_failures = 0u64;
 
             // 立即发送一次心跳，确保服务注册后立即更新 TTL 状态
-            match backend_clone.heartbeat(&instance_clone).await {
-                Ok(_) => {
-                    consecutive_failures = 0;
-                    tracing::trace!(
-                        instance_id = %instance_clone.instance_id,
-                        "💓 Initial heartbeat sent"
-                    );
-                }
-                Err(e) => {
-                    consecutive_failures += 1;
-                    tracing::warn!(
-                        instance_id = %instance_clone.instance_id,
-                        consecutive_failures,
-                        error = %e,
-                        "⚠️ Failed to send initial heartbeat"
-                    );
-                    match backend_clone.register(instance_clone.clone()).await {
-                        Ok(_) => {
-                            consecutive_failures = 0;
-                            tracing::info!(
-                                instance_id = %instance_clone.instance_id,
-                                "✅ Service re-registered after initial heartbeat failure"
-                            );
-                        }
-                        Err(register_error) => {
-                            tracing::error!(
-                                instance_id = %instance_clone.instance_id,
-                                error = %register_error,
-                                "❌ Failed to re-register service after initial heartbeat failure"
-                            );
-                        }
-                    }
-                }
-            }
+            beat_once(
+                &*backend_clone,
+                &instance_clone,
+                &mut consecutive_failures,
+                true,
+            )
+            .await;
 
             loop {
                 tokio::select! {
                     _ = interval_timer.tick() => {
-                        // 发送心跳：通过统一的 heartbeat() 方法
-                        // 各后端自行实现最适合的心跳方式
-                        match backend_clone.heartbeat(&instance_clone).await {
-                            Ok(_) => {
-                                if consecutive_failures > 0 {
-                                    tracing::info!(
-                                        instance_id = %instance_clone.instance_id,
-                                        recovered_after_failures = consecutive_failures,
-                                        "✅ Service heartbeat recovered"
-                                    );
-                                }
-                                consecutive_failures = 0;
-                                tracing::trace!(
-                                    instance_id = %instance_clone.instance_id,
-                                    "💓 Heartbeat sent"
-                                );
-                            }
-                            Err(e) => {
-                                consecutive_failures += 1;
-                                error!(
-                                    instance_id = %instance_clone.instance_id,
-                                    consecutive_failures,
-                                    error = %e,
-                                    "❌ Failed to send heartbeat"
-                                );
-                                match backend_clone.register(instance_clone.clone()).await {
-                                    Ok(_) => {
-                                        tracing::warn!(
-                                            instance_id = %instance_clone.instance_id,
-                                            recovered_after_failures = consecutive_failures,
-                                            "✅ Service re-registered after heartbeat failure"
-                                        );
-                                        consecutive_failures = 0;
-                                    }
-                                    Err(register_error) => {
-                                        error!(
-                                            instance_id = %instance_clone.instance_id,
-                                            consecutive_failures,
-                                            error = %register_error,
-                                            "❌ Failed to re-register service after heartbeat failure"
-                                        );
-                                    }
-                                }
-                            }
-                        }
+                        beat_once(&*backend_clone, &instance_clone, &mut consecutive_failures, false).await;
                     }
                     _ = shutdown_rx.recv() => {
                         tracing::trace!(
@@ -434,6 +363,66 @@ impl ServiceRegistry {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.instance = instance.clone();
         self.backend.register(instance).await
+    }
+}
+
+/// 发一次心跳；失败就重新注册。`initial` 只影响日志措辞。
+async fn beat_once(
+    backend: &dyn DiscoveryBackend,
+    instance: &ServiceInstance,
+    consecutive_failures: &mut u64,
+    initial: bool,
+) {
+    match backend.heartbeat(instance).await {
+        Ok(_) => {
+            if *consecutive_failures > 0 && !initial {
+                tracing::info!(
+                    instance_id = %instance.instance_id,
+                    recovered_after_failures = *consecutive_failures,
+                    "Service heartbeat recovered"
+                );
+            }
+            *consecutive_failures = 0;
+            tracing::trace!(instance_id = %instance.instance_id, initial, "Heartbeat sent");
+        }
+        Err(e) => {
+            *consecutive_failures += 1;
+            if initial {
+                tracing::warn!(
+                    instance_id = %instance.instance_id,
+                    consecutive_failures = *consecutive_failures,
+                    error = %e,
+                    "Failed to send initial heartbeat"
+                );
+            } else {
+                error!(
+                    instance_id = %instance.instance_id,
+                    consecutive_failures = *consecutive_failures,
+                    error = %e,
+                    "Failed to send heartbeat"
+                );
+            }
+            match backend.register(instance.clone()).await {
+                Ok(_) => {
+                    tracing::warn!(
+                        instance_id = %instance.instance_id,
+                        recovered_after_failures = *consecutive_failures,
+                        initial,
+                        "Service re-registered after heartbeat failure"
+                    );
+                    *consecutive_failures = 0;
+                }
+                Err(register_error) => {
+                    error!(
+                        instance_id = %instance.instance_id,
+                        consecutive_failures = *consecutive_failures,
+                        error = %register_error,
+                        initial,
+                        "Failed to re-register service after heartbeat failure"
+                    );
+                }
+            }
+        }
     }
 }
 
