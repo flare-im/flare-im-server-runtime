@@ -22,7 +22,6 @@ pub mod error;
 pub mod i18n;
 pub mod id;
 pub mod platform_auth;
-pub mod types;
 pub mod utils;
 
 // Re-exports - Context
@@ -47,7 +46,6 @@ pub use config::{
 pub use i18n::{I18n, default_en_us_translations, default_zh_cn_translations};
 
 // Re-exports - Types
-pub use types::{ServiceInfo, ServiceType};
 
 // Re-exports - ID
 pub use id::{SnowflakeError, SnowflakeGenerator};

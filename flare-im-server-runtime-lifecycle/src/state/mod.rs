@@ -6,4 +6,4 @@ mod event;
 mod tracker;
 
 pub use event::{RuntimeEvent, StateEvent};
-pub use tracker::{StateTracker, TaskStateInfo};
+pub use tracker::{StateTracker, TaskSnapshot};

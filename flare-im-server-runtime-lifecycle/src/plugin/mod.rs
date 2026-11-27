@@ -2,8 +2,8 @@
 //!
 //! 提供插件抽象和管理
 
-mod manager;
+mod chain;
 mod r#trait;
 
-pub use manager::PluginManager;
+pub use chain::PluginChain;
 pub use r#trait::{Plugin, PluginContext};

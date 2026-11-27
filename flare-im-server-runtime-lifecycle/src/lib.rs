@@ -83,12 +83,12 @@ pub use error::{
 pub use health::{HealthCheck, HealthCheckResult, HealthChecker};
 pub use metrics::MetricsCollector;
 pub use middleware::{Middleware, MiddlewareChain};
-pub use plugin::{Plugin, PluginContext, PluginManager};
-pub use registry::{ServiceInfo, ServiceRegistry};
+pub use plugin::{Plugin, PluginContext, PluginChain};
+pub use registry::{ServiceRegistration, ServiceRegistry};
 pub use runtime::{HealthFailureAction, ServiceRuntime};
 pub use signal::{
     ChannelSignal, CompositeSignal, CtrlCSignal, ShutdownSignal, UnixSignal, UnixSignalKind,
 };
-pub use state::{RuntimeEvent, StateEvent, StateTracker, TaskStateInfo};
-pub use task::{SpawnTask, Task, TaskManager, TaskResult, TaskState};
+pub use state::{RuntimeEvent, StateEvent, StateTracker, TaskSnapshot};
+pub use task::{SpawnTask, Task, TaskSupervisor, TaskResult, TaskState};
 pub use utils::topological_sort;

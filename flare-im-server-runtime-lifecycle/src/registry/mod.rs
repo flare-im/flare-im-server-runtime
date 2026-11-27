@@ -4,4 +4,4 @@
 
 mod r#trait;
 
-pub use r#trait::{ServiceInfo, ServiceRegistry};
+pub use r#trait::{ServiceRegistration, ServiceRegistry};

@@ -13,7 +13,7 @@ use crate::health::{HealthCheck, HealthChecker};
 use crate::registry::ServiceRegistry;
 use crate::signal::{CompositeSignal, CtrlCSignal, ShutdownSignal, UnixSignal, UnixSignalKind};
 use crate::state::StateTracker;
-use crate::task::{SpawnTask, Task, TaskManager};
+use crate::task::{SpawnTask, Task, TaskSupervisor};
 use anyhow::Result;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -123,7 +123,7 @@ pub struct ServiceRuntime {
     /// 服务地址（用于服务注册）
     service_address: Option<SocketAddr>,
     /// 任务管理器
-    task_manager: TaskManager,
+    task_manager: TaskSupervisor,
     /// 服务注册器
     registry: Option<Box<dyn ServiceRegistry>>,
     /// 配置
@@ -152,7 +152,7 @@ impl ServiceRuntime {
         Self {
             service_name: service_name.into(),
             service_address: None,
-            task_manager: TaskManager::new(),
+            task_manager: TaskSupervisor::new(),
             registry: None,
             config: RuntimeConfig::default(),
             health_checker: None,
@@ -177,7 +177,7 @@ impl ServiceRuntime {
         Self {
             service_name: "simple-runtime".to_string(),
             service_address: None,
-            task_manager: TaskManager::new(),
+            task_manager: TaskSupervisor::new(),
             registry: None,
             config: RuntimeConfig::default(),
             health_checker: None,

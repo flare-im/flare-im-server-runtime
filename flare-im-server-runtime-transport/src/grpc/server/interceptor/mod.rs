@@ -17,13 +17,13 @@ use tonic::Request;
 
 /// 追踪信息
 #[derive(Debug, Clone)]
-pub struct TraceInfo {
+pub struct TraceFields {
     pub trace_id: String,
     pub request_id: String,
 }
 
 /// 提取追踪信息
-pub fn extract_trace_info<T>(req: &Request<T>) -> Option<TraceInfo> {
+pub fn extract_trace_info<T>(req: &Request<T>) -> Option<TraceFields> {
     let metadata = req.metadata();
 
     let trace_id = metadata
@@ -42,7 +42,7 @@ pub fn extract_trace_info<T>(req: &Request<T>) -> Option<TraceInfo> {
         return None;
     }
 
-    Some(TraceInfo {
+    Some(TraceFields {
         trace_id,
         request_id,
     })

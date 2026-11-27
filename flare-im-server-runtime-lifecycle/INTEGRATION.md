@@ -235,9 +235,9 @@ runtime.run().await?;
 ### 使用插件
 
 ```rust
-use flare_im_server_runtime_lifecycle::plugin::{PluginManager, Plugin};
+use flare_im_server_runtime_lifecycle::plugin::{PluginChain, Plugin};
 
-let mut plugin_manager = PluginManager::new();
+let mut plugin_manager = PluginChain::new();
 plugin_manager.register(Arc::new(LoggingPlugin));
 
 // 在运行时中调用

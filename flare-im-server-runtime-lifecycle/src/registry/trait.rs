@@ -11,7 +11,7 @@ use std::time::Duration;
 
 /// 服务信息
 #[derive(Debug, Clone)]
-pub struct ServiceInfo {
+pub struct ServiceRegistration {
     /// 服务名称
     pub name: String,
     /// 服务 ID
@@ -24,7 +24,7 @@ pub struct ServiceInfo {
     pub ttl: Duration,
 }
 
-impl ServiceInfo {
+impl ServiceRegistration {
     /// 创建新的服务信息
     pub fn new(name: impl Into<String>, id: impl Into<String>, address: SocketAddr) -> Self {
         Self {
@@ -61,7 +61,7 @@ impl ServiceInfo {
 /// # 示例
 ///
 /// ```rust
-/// use flare_im_server_runtime_lifecycle::registry::{ServiceRegistry, ServiceInfo};
+/// use flare_im_server_runtime_lifecycle::registry::{ServiceRegistry, ServiceRegistration};
 /// use flare_im_server_runtime_lifecycle::error::RegistryError;
 /// use std::pin::Pin;
 /// use std::future::Future;
@@ -71,14 +71,14 @@ impl ServiceInfo {
 /// }
 ///
 /// impl ServiceRegistry for ConsulRegistry {
-///     fn register<'a>(&'a mut self, service: &'a ServiceInfo) -> Pin<Box<dyn Future<Output = Result<(), RegistryError>> + Send + 'a>> {
+///     fn register<'a>(&'a mut self, service: &'a ServiceRegistration) -> Pin<Box<dyn Future<Output = Result<(), RegistryError>> + Send + 'a>> {
 ///         Box::pin(async move {
 ///             // 注册服务到 Consul
 ///             Ok(())
 ///         })
 ///     }
 ///
-///     fn deregister<'a>(&'a mut self, service: &'a ServiceInfo) -> Pin<Box<dyn Future<Output = Result<(), RegistryError>> + Send + 'a>> {
+///     fn deregister<'a>(&'a mut self, service: &'a ServiceRegistration) -> Pin<Box<dyn Future<Output = Result<(), RegistryError>> + Send + 'a>> {
 ///         Box::pin(async move {
 ///             // 从 Consul 注销服务
 ///             Ok(())
@@ -112,7 +112,7 @@ pub trait ServiceRegistry: Send {
     /// 成功返回 `Ok(())`，失败返回 `RegistryError`
     fn register<'a>(
         &'a mut self,
-        service: &'a ServiceInfo,
+        service: &'a ServiceRegistration,
     ) -> Pin<Box<dyn Future<Output = Result<(), RegistryError>> + Send + 'a>>;
 
     /// 注销服务
@@ -126,7 +126,7 @@ pub trait ServiceRegistry: Send {
     /// 成功返回 `Ok(())`，失败返回 `RegistryError`
     fn deregister<'a>(
         &'a mut self,
-        service: &'a ServiceInfo,
+        service: &'a ServiceRegistration,
     ) -> Pin<Box<dyn Future<Output = Result<(), RegistryError>> + Send + 'a>>;
 
     /// 发送心跳

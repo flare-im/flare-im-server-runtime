@@ -9,7 +9,7 @@ use tokio::sync::{RwLock, broadcast};
 
 /// 任务状态信息
 #[derive(Debug, Clone)]
-pub struct TaskStateInfo {
+pub struct TaskSnapshot {
     /// 任务名称
     pub name: String,
     /// 当前状态
@@ -22,7 +22,7 @@ pub struct TaskStateInfo {
     pub running_duration: Option<Duration>,
 }
 
-impl TaskStateInfo {
+impl TaskSnapshot {
     /// 创建新的任务状态信息
     pub fn new(name: impl Into<String>, initial_state: TaskState) -> Self {
         Self {
@@ -92,7 +92,7 @@ impl TaskStateInfo {
 /// ```
 pub struct StateTracker {
     /// 任务状态映射
-    tasks: Arc<RwLock<HashMap<String, TaskStateInfo>>>,
+    tasks: Arc<RwLock<HashMap<String, TaskSnapshot>>>,
     /// 事件发送器
     event_tx: broadcast::Sender<StateEvent>,
 }
@@ -119,7 +119,7 @@ impl StateTracker {
     /// 注册任务
     pub async fn register_task(&self, name: impl Into<String>, initial_state: TaskState) {
         let name = name.into();
-        let info = TaskStateInfo::new(&name, initial_state);
+        let info = TaskSnapshot::new(&name, initial_state);
 
         let mut tasks = self.tasks.write().await;
         tasks.insert(name, info);
@@ -189,13 +189,13 @@ impl StateTracker {
     }
 
     /// 获取任务状态
-    pub async fn get_state(&self, name: &str) -> Option<TaskStateInfo> {
+    pub async fn get_state(&self, name: &str) -> Option<TaskSnapshot> {
         let tasks = self.tasks.read().await;
         tasks.get(name).cloned()
     }
 
     /// 获取所有任务状态
-    pub async fn get_all_states(&self) -> Vec<TaskStateInfo> {
+    pub async fn get_all_states(&self) -> Vec<TaskSnapshot> {
         let tasks = self.tasks.read().await;
         tasks.values().cloned().collect()
     }

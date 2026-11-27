@@ -8,7 +8,7 @@ pub mod middleware;
 
 #[cfg(feature = "grpc-interceptor")]
 pub use interceptor::{
-    AuthInterceptor, CompositeInterceptor, LoggingInterceptor, TraceInfo, TracingInterceptor,
+    AuthInterceptor, CompositeInterceptor, LoggingInterceptor, TraceFields, TracingInterceptor,
     extract_trace_info,
 };
 

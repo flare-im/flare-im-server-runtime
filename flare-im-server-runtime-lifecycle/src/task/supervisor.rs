@@ -28,10 +28,10 @@ use tracing::{debug, error, info, warn};
 /// # 示例
 ///
 /// ```rust,ignore
-/// use flare_im_server_runtime_lifecycle::task::TaskManager;
+/// use flare_im_server_runtime_lifecycle::task::TaskSupervisor;
 /// use flare_im_server_runtime_lifecycle::task::SpawnTask;
 ///
-/// let manager = TaskManager::new();
+/// let manager = TaskSupervisor::new();
 ///
 /// // 添加任务
 /// manager.add_task(Box::new(SpawnTask::new("task-1", async { Ok(()) })));
@@ -45,7 +45,7 @@ use tracing::{debug, error, info, warn};
 /// // 停止所有任务
 /// manager.stop_all(join_set, shutdown_txs).await;
 /// ```
-pub struct TaskManager {
+pub struct TaskSupervisor {
     /// 任务列表
     tasks: Vec<Box<dyn Task>>,
     /// 状态追踪器
@@ -54,7 +54,7 @@ pub struct TaskManager {
     config: RuntimeConfig,
 }
 
-impl TaskManager {
+impl TaskSupervisor {
     /// 创建新的任务管理器
     pub fn new() -> Self {
         Self {
@@ -288,7 +288,7 @@ impl TaskManager {
     }
 }
 
-impl Default for TaskManager {
+impl Default for TaskSupervisor {
     fn default() -> Self {
         Self::new()
     }
@@ -301,27 +301,27 @@ mod tests {
 
     #[tokio::test]
     async fn test_task_manager_new() {
-        let manager = TaskManager::new();
+        let manager = TaskSupervisor::new();
         assert_eq!(manager.task_count(), 0);
     }
 
     #[tokio::test]
     async fn test_task_manager_add_task() {
-        let mut manager = TaskManager::new();
+        let mut manager = TaskSupervisor::new();
         manager.add_task(Box::new(SpawnTask::new("task-1", async { Ok(()) })));
         assert_eq!(manager.task_count(), 1);
     }
 
     #[tokio::test]
     async fn test_task_manager_state_tracker() {
-        let manager = TaskManager::new();
+        let manager = TaskSupervisor::new();
         let _tracker = manager.state_tracker();
     }
 
     /// 回归：多任务且无依赖时，拓扑序与插入序可能不一致，旧实现用 swap_remove(原下标) 会 panic。
     #[tokio::test]
     async fn test_task_manager_start_all_three_independent_no_panic() {
-        let mut manager = TaskManager::new();
+        let mut manager = TaskSupervisor::new();
         manager.add_task(Box::new(SpawnTask::new("conversation-grpc", async {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             Ok(())

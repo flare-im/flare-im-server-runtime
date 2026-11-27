@@ -14,19 +14,19 @@ use tracing::{error, warn};
 /// # 示例
 ///
 /// ```rust,ignore
-/// use flare_im_server_runtime_lifecycle::plugin::{PluginManager, Plugin};
+/// use flare_im_server_runtime_lifecycle::plugin::{PluginChain, Plugin};
 ///
-/// let mut manager = PluginManager::new();
+/// let mut manager = PluginChain::new();
 /// manager.register(Box::new(MyPlugin));
 ///
 /// // 调用生命周期钩子
 /// manager.on_startup(&ctx).await?;
 /// ```
-pub struct PluginManager {
+pub struct PluginChain {
     plugins: Vec<Arc<dyn Plugin>>,
 }
 
-impl PluginManager {
+impl PluginChain {
     /// 创建新的插件管理器
     pub fn new() -> Self {
         Self {
@@ -132,7 +132,7 @@ impl PluginManager {
     }
 }
 
-impl Default for PluginManager {
+impl Default for PluginChain {
     fn default() -> Self {
         Self::new()
     }
@@ -154,7 +154,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_plugin_manager_register() {
-        let mut manager = PluginManager::new();
+        let mut manager = PluginChain::new();
         manager.register(Arc::new(TestPlugin {
             name: "test-plugin".to_string(),
         }));
@@ -164,7 +164,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_plugin_manager_on_startup() {
-        let mut manager = PluginManager::new();
+        let mut manager = PluginChain::new();
         manager.register(Arc::new(TestPlugin {
             name: "test-plugin".to_string(),
         }));

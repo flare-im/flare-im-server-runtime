@@ -42,7 +42,6 @@ pub use flare_im_server_runtime_transport;
 pub use flare_im_server_runtime_base::config;
 pub use flare_im_server_runtime_base::context;
 pub use flare_im_server_runtime_base::error;
-pub use flare_im_server_runtime_base::types;
 
 // Utility module. With `grpc`, this also includes gRPC context helpers.
 #[cfg(not(feature = "grpc"))]
