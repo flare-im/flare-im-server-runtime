@@ -445,7 +445,11 @@ mod tests {
     fn unsigned_and_invalid_calls_are_refused() {
         let (signer, verifier) = keys(63);
         let layer = SignedIdentityLayer::new(verifier);
-        let (status, seen) = call(&layer, READ, &[("x-tenant-id", "tenant-b"), ("x-user-id", "bob")]);
+        let (status, seen) = call(
+            &layer,
+            READ,
+            &[("x-tenant-id", "tenant-b"), ("x-user-id", "bob")],
+        );
         assert_eq!(status.as_deref(), Some("16"));
         assert!(seen.is_none());
 

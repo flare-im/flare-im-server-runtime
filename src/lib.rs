@@ -90,11 +90,11 @@ pub use flare_im_server_runtime_transport::grpc::client::{
 // gRPC middleware helpers.
 #[cfg(feature = "grpc")]
 pub use flare_im_server_runtime_transport::grpc::middleware::{
-    ContextLayer, ContextService, SignedContextLayer, SignedContextService,
-    SignedIdentityLayer, SignedIdentityService, VerifiedContext, extract_actor_id,
-    extract_context, extract_request_id, extract_tenant_id, extract_user_id, get_context,
-    require_actor_id, require_request_id, require_staff_permission, require_staff_permission_any,
-    require_tenant_id, require_user_id, staff_claims,
+    ContextLayer, ContextService, SignedContextLayer, SignedContextService, SignedIdentityLayer,
+    SignedIdentityService, VerifiedContext, extract_actor_id, extract_context, extract_request_id,
+    extract_tenant_id, extract_user_id, get_context, require_actor_id, require_request_id,
+    require_staff_permission, require_staff_permission_any, require_tenant_id, require_user_id,
+    staff_claims,
 };
 
 // Transport modules.
