@@ -69,7 +69,7 @@ pub use flare_core_base::context::Context;
 
 // Configuration types.
 pub use flare_core_base::config::{
-    Config, MeshConfig, RegistryConfig, ServerConfig, ServiceConfig, StorageConfig,
+    Config, EnvPrefix, MeshConfig, RegistryConfig, ServerConfig, ServiceConfig, StorageConfig,
 };
 
 // gRPC utilities.

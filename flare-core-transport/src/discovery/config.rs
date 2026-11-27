@@ -1,11 +1,15 @@
 //! 服务发现配置
 
+use flare_core_base::config::EnvPrefix;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// 服务发现配置
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct DiscoveryConfig {
+    /// 调优变量（`<prefix>_CONSUL_*`、`<prefix>_SERVICE_ADVERTISE_HOST` 等）的前缀，由调用方给。
+    pub env: EnvPrefix,
+
     /// 后端类型：etcd, consul, dns, mesh
     pub backend: BackendType,
 
@@ -33,11 +37,9 @@ pub struct DiscoveryConfig {
 
 /// Consul / etcd 服务实例刷新间隔（秒）。
 ///
-/// 环境变量 `FLARE_CORE_CONSUL_DISCOVERY_REFRESH_INTERVAL`，默认 60（本地多进程 dev 降低 Consul 压力）。
-pub fn default_discovery_refresh_interval_secs() -> u64 {
-    std::env::var("FLARE_CORE_CONSUL_DISCOVERY_REFRESH_INTERVAL")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
+/// 环境变量 `<prefix>_CONSUL_DISCOVERY_REFRESH_INTERVAL`，默认 60（本地多进程 dev 降低 Consul 压力）。
+pub fn discovery_refresh_interval_secs(env: EnvPrefix) -> u64 {
+    env.parse::<u64>("CONSUL_DISCOVERY_REFRESH_INTERVAL")
         .filter(|&v| v >= 5)
         .unwrap_or(60)
 }

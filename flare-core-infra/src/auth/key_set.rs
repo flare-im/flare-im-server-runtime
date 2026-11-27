@@ -11,15 +11,17 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Result, anyhow, bail};
+use flare_core_base::config::EnvPrefix;
 use jsonwebtoken::DecodingKey;
 
 use super::token::ed25519_public_decoding_key;
 
-/// The single Cell public key (SPKI PEM, base64 PEM or base64 DER), registered as [`LEGACY_KID`].
-pub const INTERNAL_CTX_PUBLIC_KEY_ENV: &str = "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY";
+/// `<prefix>_INTERNAL_CTX_PUBLIC_KEY`: the single Cell public key (SPKI PEM, base64 PEM or base64 DER),
+/// registered as [`LEGACY_KID`].
+pub const INTERNAL_CTX_PUBLIC_KEY_VAR: &str = "INTERNAL_CTX_PUBLIC_KEY";
 /// The component key set: a JSON object `{"<kid>": "<key material>"}`, or the path of a directory
 /// holding one `<kid>.pem` (or `<kid>.pub`) file per component.
-pub const INTERNAL_CTX_PUBLIC_KEYS_ENV: &str = "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS";
+pub const INTERNAL_CTX_PUBLIC_KEYS_VAR: &str = "INTERNAL_CTX_PUBLIC_KEYS";
 /// Key id of the single-key deployment, and of tokens whose header names no kid.
 pub const LEGACY_KID: &str = "legacy";
 
@@ -112,15 +114,15 @@ impl KeySet {
     /// `{"<kid>": "<key material>"}`.
     pub fn from_json(json: &str) -> Result<Self> {
         let entries: BTreeMap<String, String> = serde_json::from_str(json).map_err(|_| {
-            anyhow!("{INTERNAL_CTX_PUBLIC_KEYS_ENV} must be a JSON object of key id to public key")
+            anyhow!("internal context key set must be a JSON object of key id to public key")
         })?;
         if entries.is_empty() {
-            bail!("{INTERNAL_CTX_PUBLIC_KEYS_ENV} must name at least one key");
+            bail!("internal context key set must name at least one key");
         }
         let mut set = Self::empty();
         for (kid, material) in &entries {
             set.insert(kid, material)
-                .map_err(|error| anyhow!("{INTERNAL_CTX_PUBLIC_KEYS_ENV}[{kid}]: {error}"))?;
+                .map_err(|error| anyhow!("internal context key set[{kid}]: {error}"))?;
         }
         Ok(set)
     }
@@ -128,11 +130,11 @@ impl KeySet {
     /// One `<kid>.pem` or `<kid>.pub` file per component; other files are ignored.
     pub fn from_dir(dir: &Path) -> Result<Self> {
         let entries = std::fs::read_dir(dir)
-            .map_err(|_| anyhow!("{INTERNAL_CTX_PUBLIC_KEYS_ENV} directory is not readable"))?;
+            .map_err(|_| anyhow!("internal context key set directory is not readable"))?;
         let mut set = Self::empty();
         for entry in entries {
             let path = entry
-                .map_err(|_| anyhow!("{INTERNAL_CTX_PUBLIC_KEYS_ENV} directory is not readable"))?
+                .map_err(|_| anyhow!("internal context key set directory is not readable"))?
                 .path();
             let Some(extension) = path.extension().and_then(|e| e.to_str()) else {
                 continue;
@@ -145,24 +147,23 @@ impl KeySet {
                 .and_then(|s| s.to_str())
                 .ok_or_else(|| anyhow!("invalid signed context key file name"))?
                 .to_owned();
-            let material = std::fs::read_to_string(&path).map_err(|_| {
-                anyhow!("{INTERNAL_CTX_PUBLIC_KEYS_ENV}[{kid}]: unreadable key file")
-            })?;
+            let material = std::fs::read_to_string(&path)
+                .map_err(|_| anyhow!("internal context key set[{kid}]: unreadable key file"))?;
             set.insert(&kid, material.trim())
-                .map_err(|error| anyhow!("{INTERNAL_CTX_PUBLIC_KEYS_ENV}[{kid}]: {error}"))?;
+                .map_err(|error| anyhow!("internal context key set[{kid}]: {error}"))?;
         }
         if set.keys.is_empty() {
-            bail!("{INTERNAL_CTX_PUBLIC_KEYS_ENV} directory holds no .pem or .pub key");
+            bail!("internal context key set directory holds no .pem or .pub key");
         }
         Ok(set)
     }
 
-    /// [`INTERNAL_CTX_PUBLIC_KEYS_ENV`] (JSON or directory) layered over
-    /// [`INTERNAL_CTX_PUBLIC_KEY_ENV`] (the legacy key). `None` when neither is set.
-    pub fn from_env() -> Result<Option<Self>> {
+    /// `<prefix>_`[`INTERNAL_CTX_PUBLIC_KEYS_VAR`] (JSON or directory) layered over
+    /// `<prefix>_`[`INTERNAL_CTX_PUBLIC_KEY_VAR`] (the legacy key). `None` when neither is set.
+    pub fn from_env(env: EnvPrefix) -> Result<Option<Self>> {
         Self::from_sources(
-            env_text(INTERNAL_CTX_PUBLIC_KEYS_ENV)?.as_deref(),
-            env_text(INTERNAL_CTX_PUBLIC_KEY_ENV)?.as_deref(),
+            env_text(&env.name(INTERNAL_CTX_PUBLIC_KEYS_VAR))?.as_deref(),
+            env_text(&env.name(INTERNAL_CTX_PUBLIC_KEY_VAR))?.as_deref(),
         )
     }
 

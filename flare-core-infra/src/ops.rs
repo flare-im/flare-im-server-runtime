@@ -1,4 +1,5 @@
 //! Read-only in-memory runtime receipt. Never reads env/files/SQL during a probe.
+use flare_core_base::config::EnvPrefix;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::Arc};
@@ -66,12 +67,13 @@ impl RuntimeProbe {
             inventory: Arc::new(inventory),
         })
     }
-    /// Absent disables the route; an invalid present value fails startup. No fallback.
+    /// `<prefix>_OPS_READ_TOKEN`: absent disables the route; an invalid present value fails startup. No fallback.
     pub fn from_env(
+        env: EnvPrefix,
         component: &'static str,
         inventory: impl Fn() -> Option<Inventory> + Send + Sync + 'static,
     ) -> anyhow::Result<Option<Self>> {
-        match std::env::var("FLARE_CORE_OPS_READ_TOKEN") {
+        match env.var("OPS_READ_TOKEN") {
             Err(std::env::VarError::NotPresent) => Ok(None),
             Err(_) => anyhow::bail!("invalid ops read token encoding"),
             Ok(mut token) => {

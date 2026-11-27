@@ -12,6 +12,13 @@
 
 下列改动与 1.1.0 的公开 API 或 Redis 存储格式不兼容，升级时须同步调整调用方。
 
+- 共享运行时不再自己读 `FLARE_CORE_*`：调优与密钥变量的前缀由调用方以 `config::EnvPrefix`
+  传入（Core 传 `FLARE_CORE`，IM 传 `FLARE_IM`）。`DiscoveryConfig` 增加 `env` 字段；
+  `DiscoveryFactory::create_with_defaults` / `register_and_discover`、`ops::RuntimeProbe::from_env`、
+  `KeySet::from_env`、`SignedContextVerifier::from_env` / `from_env_optional` 增加前缀参数；
+  `default_discovery_refresh_interval_secs()` 改为 `discovery_refresh_interval_secs(env)`；
+  `INTERNAL_CTX_PUBLIC_KEY(S)_ENV` 改为不带前缀的 `INTERNAL_CTX_PUBLIC_KEY(S)_VAR`；
+  `DiscoveryConfig` 不再实现 `Serialize` / `Deserialize`。
 - `TokenStore` 的 `register` / `revoke` / `revoke_user` 增加 `tenant_id` 参数。
   本版本新增的 `TokenStore::publish_kick` 与 `TokenService::revoke_user` /
   `publish_kick` 也按租户定义：踢线信号是 `KickSignal`（租户、用户、可选设备与连接
@@ -39,9 +46,9 @@
   `/dispatch`，所需权限码是 `plugin:<plugin_id>:<permission>`
   （`PLUGIN_ADMIN_PERMISSION_TEMPLATE`，permission 段须满足
   `valid_plugin_permission`），不再是固定的 `plugin:<plugin_id>:admin`。
-- Consul 发现默认只返回健康检查通过的实例：`FLARE_CORE_CONSUL_PASSING_ONLY` 未设置时视为 `true`
+- Consul 发现默认只返回健康检查通过的实例：`<prefix>_CONSUL_PASSING_ONLY` 未设置时视为 `true`
   （此前默认 `false`）。健康检查已失败、尚未到 `DeregisterCriticalServiceAfter` 的实例
-  不再被选中；要恢复旧行为，显式设 `FLARE_CORE_CONSUL_PASSING_ONLY=false`（`0`/`no`/`off` 同义）。
+  不再被选中；要恢复旧行为，显式设 `<prefix>_CONSUL_PASSING_ONLY=false`（`0`/`no`/`off` 同义）。
   注册时 `ServiceInstance.metadata` 的 `region`、`zone` 同时写进 Consul `Meta`，发现时
   读回实例元数据（只有同名标签的旧实例按标签读）。
 

@@ -5,7 +5,7 @@
 
 use flare_server_core::discovery::backend::etcd::EtcdBackend;
 use flare_server_core::discovery::{
-    BackendType, DiscoveryBackend, DiscoveryConfig, NamespaceConfig, ServiceInstance,
+    BackendType, DiscoveryBackend, DiscoveryConfig, EnvPrefix, NamespaceConfig, ServiceInstance,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -19,6 +19,7 @@ fn create_etcd_config() -> DiscoveryConfig {
     backend_config.insert("ttl".to_string(), json!(30));
 
     DiscoveryConfig {
+        env: EnvPrefix::new("FLARE_TEST"),
         backend: BackendType::Etcd,
         backend_config,
         namespace: Some(NamespaceConfig {

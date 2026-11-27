@@ -39,7 +39,8 @@ pub use error::{
 
 // Re-exports - Config
 pub use config::{
-    Config, LayeredConfig, MeshConfig, RegistryConfig, ServerConfig, ServiceConfig, StorageConfig,
+    Config, EnvPrefix, LayeredConfig, MeshConfig, RegistryConfig, ServerConfig, ServiceConfig,
+    StorageConfig,
 };
 
 // Re-exports - I18n

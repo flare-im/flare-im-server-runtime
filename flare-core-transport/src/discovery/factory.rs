@@ -9,14 +9,15 @@ use tokio::sync::mpsc;
 use tokio::time::{Duration, interval};
 use tracing::{error, info, warn};
 
+use flare_core_base::config::EnvPrefix;
+
 use crate::discovery::backend::consul::ConsulBackend;
 use crate::discovery::backend::dns::DnsBackend;
 use crate::discovery::backend::etcd::EtcdBackend;
 use crate::discovery::backend::mesh::MeshBackend;
 use crate::discovery::{
     BackendType, DiscoveryBackend, DiscoveryConfig, HealthCheckConfig, LoadBalanceStrategy,
-    ServiceDiscover, ServiceDiscoverUpdater, ServiceInstance,
-    default_discovery_refresh_interval_secs,
+    ServiceDiscover, ServiceDiscoverUpdater, ServiceInstance, discovery_refresh_interval_secs,
 };
 
 /// 服务发现工厂
@@ -59,13 +60,14 @@ impl DiscoveryFactory {
     /// 使用最优默认配置创建服务发现
     ///
     /// # 参数
+    /// * `env` - 调优变量的前缀（Core 传 `FLARE_CORE`，IM 传 `FLARE_IM`）
     /// * `backend_type` - 后端类型
     /// * `backend_endpoints` - 后端地址列表（如 etcd endpoints）
     /// * `service_type` - 要发现的服务类型
     ///
     /// # 默认配置（可通过环境变量调整）
-    /// - 心跳间隔：20 秒（可通过 `FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL` 调整）
-    /// - TTL：45 秒（Consul，可通过 `FLARE_CORE_CONSUL_TTL_SECONDS` 调整）或 60 秒（etcd，可通过 `FLARE_CORE_ETCD_TTL_SECONDS` 调整）
+    /// - 心跳间隔：20 秒（可通过 `<prefix>_SERVICE_HEARTBEAT_INTERVAL` 调整）
+    /// - TTL：45 秒（Consul，可通过 `<prefix>_CONSUL_TTL_SECONDS` 调整）或 60 秒（etcd，可通过 `<prefix>_ETCD_TTL_SECONDS` 调整）
     /// - 刷新间隔：30 秒
     /// - 健康检查：启用，间隔 10 秒，超时 5 秒
     /// - 负载均衡：P2C（Power of Two Choices）
@@ -73,10 +75,11 @@ impl DiscoveryFactory {
     /// - 成功阈值：2 次
     ///
     /// # 心跳配置建议
-    /// - **快速感知**：`FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL=15 FLARE_CORE_CONSUL_TTL_SECONDS=30` → 故障检测 < 30s
-    /// - **平衡模式**（推荐）：`FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL=20 FLARE_CORE_CONSUL_TTL_SECONDS=45` → 故障检测 < 45s
-    /// - **宽松模式**：`FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL=30 FLARE_CORE_CONSUL_TTL_SECONDS=60` → 故障检测 < 60s
+    /// - **快速感知**：`<prefix>_SERVICE_HEARTBEAT_INTERVAL=15 <prefix>_CONSUL_TTL_SECONDS=30` → 故障检测 < 30s
+    /// - **平衡模式**（推荐）：`<prefix>_SERVICE_HEARTBEAT_INTERVAL=20 <prefix>_CONSUL_TTL_SECONDS=45` → 故障检测 < 45s
+    /// - **宽松模式**：`<prefix>_SERVICE_HEARTBEAT_INTERVAL=30 <prefix>_CONSUL_TTL_SECONDS=60` → 故障检测 < 60s
     pub async fn create_with_defaults(
+        env: EnvPrefix,
         backend_type: BackendType,
         backend_endpoints: Vec<String>,
         service_type: String,
@@ -89,10 +92,7 @@ impl DiscoveryFactory {
                 backend_config.insert("endpoints".to_string(), json!(backend_endpoints));
                 backend_config.insert("service_type".to_string(), json!(service_type));
                 // etcd TTL 可通过环境变量调整，默认 60 秒（心跳间隔 20 秒的 3 倍）
-                let etcd_ttl = std::env::var("FLARE_CORE_ETCD_TTL_SECONDS")
-                    .ok()
-                    .and_then(|v| v.parse::<u64>().ok())
-                    .unwrap_or(60); // 默认 60 秒
+                let etcd_ttl = env.parse::<u64>("ETCD_TTL_SECONDS").unwrap_or(60); // 默认 60 秒
                 backend_config.insert("ttl".to_string(), json!(etcd_ttl));
             }
             BackendType::Consul => {
@@ -124,6 +124,7 @@ impl DiscoveryFactory {
         }
 
         let config = DiscoveryConfig {
+            env,
             backend: backend_type,
             backend_config,
             namespace: None,
@@ -137,7 +138,7 @@ impl DiscoveryFactory {
                 success_threshold: 2, // 连续成功 2 次后标记为健康
                 path: Some("/health".to_string()),
             }),
-            refresh_interval: Some(default_discovery_refresh_interval_secs()),
+            refresh_interval: Some(discovery_refresh_interval_secs(env)),
         };
 
         Self::create_discover(config).await
@@ -148,6 +149,7 @@ impl DiscoveryFactory {
     /// 同时提供服务注册和发现功能，自动处理心跳续期和生命周期管理
     ///
     /// # 参数
+    /// * `env` - 调优变量的前缀（Core 传 `FLARE_CORE`，IM 传 `FLARE_IM`）
     /// * `backend_type` - 后端类型
     /// * `backend_endpoints` - 后端地址列表
     /// * `service_type` - 服务类型
@@ -159,8 +161,8 @@ impl DiscoveryFactory {
     /// * `ServiceDiscoverUpdater` - 服务发现更新器
     ///
     /// # 默认配置（可通过环境变量调整）
-    /// - 心跳间隔：20 秒（平衡检测速度和开销，可通过 `FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL` 环境变量调整）
-    /// - TTL：45 秒（心跳间隔的 2.25 倍，可通过 `FLARE_CORE_CONSUL_TTL_SECONDS` 环境变量调整）
+    /// - 心跳间隔：20 秒（平衡检测速度和开销，可通过 `<prefix>_SERVICE_HEARTBEAT_INTERVAL` 环境变量调整）
+    /// - TTL：45 秒（心跳间隔的 2.25 倍，可通过 `<prefix>_CONSUL_TTL_SECONDS` 环境变量调整）
     /// - 刷新间隔：30 秒（与服务发现同步）
     /// - 健康检查：启用，间隔 10 秒
     ///
@@ -169,6 +171,7 @@ impl DiscoveryFactory {
     /// - **平衡模式**（推荐）：心跳 20s，TTL 45s → 故障检测 < 45s
     /// - **宽松模式**（非关键服务）：心跳 30s，TTL 60s → 故障检测 < 60s
     pub async fn register_and_discover(
+        env: EnvPrefix,
         backend_type: BackendType,
         backend_endpoints: Vec<String>,
         service_type: String,
@@ -202,6 +205,7 @@ impl DiscoveryFactory {
         }
 
         let config = DiscoveryConfig {
+            env,
             backend: backend_type,
             backend_config,
             namespace: None,
@@ -215,7 +219,7 @@ impl DiscoveryFactory {
                 success_threshold: 2,
                 path: Some("/health".to_string()),
             }),
-            refresh_interval: Some(default_discovery_refresh_interval_secs()),
+            refresh_interval: Some(discovery_refresh_interval_secs(env)),
         };
 
         let backend = Self::create_backend(&config).await?;
@@ -236,10 +240,7 @@ impl DiscoveryFactory {
         // 创建服务注册器（自动处理心跳和注销）
         // 心跳机制通过 DiscoveryBackend::heartbeat() 统一处理，各后端自行实现
         // 心跳间隔可通过环境变量调整，默认 20 秒（平衡检测速度和开销）
-        let heartbeat_interval = std::env::var("FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(20); // 默认 20 秒（平衡模式）
+        let heartbeat_interval = env.parse::<u64>("SERVICE_HEARTBEAT_INTERVAL").unwrap_or(20); // 默认 20 秒（平衡模式）
 
         let registry = ServiceRegistry::new(backend, instance, heartbeat_interval);
 
@@ -272,7 +273,7 @@ impl ServiceRegistry {
     /// # 参数
     /// * `backend` - 服务发现后端
     /// * `instance` - 服务实例
-    /// * `heartbeat_interval` - 心跳间隔（秒），默认 20 秒（可通过 `FLARE_CORE_SERVICE_HEARTBEAT_INTERVAL` 环境变量调整）
+    /// * `heartbeat_interval` - 心跳间隔（秒），默认 20 秒（可通过 `<prefix>_SERVICE_HEARTBEAT_INTERVAL` 环境变量调整）
     ///
     /// # 说明
     /// 心跳机制通过 `DiscoveryBackend::heartbeat()` 方法统一处理，

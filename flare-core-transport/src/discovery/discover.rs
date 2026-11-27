@@ -17,9 +17,7 @@ use tower::discover::Change;
 
 use crate::discovery::backend::DiscoveryBackend;
 use crate::discovery::balance::BalancedChannel;
-use crate::discovery::config::{
-    DiscoveryConfig, TagFilter, default_discovery_refresh_interval_secs,
-};
+use crate::discovery::config::{DiscoveryConfig, TagFilter, discovery_refresh_interval_secs};
 use crate::discovery::instance::ServiceInstance;
 
 /// 将配置中的 tag_filters 转为 backend.discover() 所需的 HashMap。
@@ -329,7 +327,7 @@ impl ServiceDiscover {
 
         let interval = config
             .refresh_interval
-            .unwrap_or_else(default_discovery_refresh_interval_secs);
+            .unwrap_or_else(|| discovery_refresh_interval_secs(config.env));
         let instances_interval = self.instances.clone();
         let tags_ref = tag_filters_to_map(&config);
         let tags_interval = tags_ref.clone();
@@ -612,6 +610,7 @@ mod lifecycle_tests {
     use super::*;
     use crate::discovery::config::{BackendType, LoadBalanceStrategy};
     use async_trait::async_trait;
+    use flare_core_base::config::EnvPrefix;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct FakeBackend {
@@ -662,6 +661,7 @@ mod lifecycle_tests {
 
     fn config(refresh_interval: u64) -> DiscoveryConfig {
         DiscoveryConfig {
+            env: EnvPrefix::new("FLARE_TEST"),
             backend: BackendType::Dns,
             backend_config: HashMap::from([("service_type".into(), serde_json::json!("test"))]),
             namespace: None,
@@ -780,6 +780,7 @@ mod balance_failover_tests {
     use super::*;
     use crate::discovery::config::{BackendType, LoadBalanceStrategy};
     use async_trait::async_trait;
+    use flare_core_base::config::EnvPrefix;
     use std::convert::Infallible;
     use std::fmt;
     use std::net::SocketAddr;
@@ -935,6 +936,7 @@ mod balance_failover_tests {
 
     fn config() -> DiscoveryConfig {
         DiscoveryConfig {
+            env: EnvPrefix::new("FLARE_TEST"),
             backend: BackendType::Dns,
             backend_config: HashMap::from([("service_type".into(), serde_json::json!("test"))]),
             namespace: None,

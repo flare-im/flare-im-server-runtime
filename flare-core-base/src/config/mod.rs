@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+mod env_prefix;
 mod layered;
+pub use env_prefix::EnvPrefix;
 pub use layered::LayeredConfig;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

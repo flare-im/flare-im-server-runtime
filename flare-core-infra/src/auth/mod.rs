@@ -20,7 +20,7 @@ pub use issuer::{
     build_token_issuer,
 };
 pub use key_set::{
-    INTERNAL_CTX_PUBLIC_KEY_ENV, INTERNAL_CTX_PUBLIC_KEYS_ENV, KeySet, LEGACY_KID, kid, valid_kid,
+    INTERNAL_CTX_PUBLIC_KEY_VAR, INTERNAL_CTX_PUBLIC_KEYS_VAR, KeySet, LEGACY_KID, kid, valid_kid,
 };
 pub use principal::{
     AuthError, AuthenticatedPrincipal, TOKEN_EXPIRED_REASON, TokenValidationRequest, TokenValidator,

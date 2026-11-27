@@ -15,8 +15,9 @@ pub use backend::DiscoveryBackend;
 pub use balance::BalancedChannel;
 pub use config::{
     BackendType, DiscoveryConfig, HealthCheckConfig, LoadBalanceStrategy, NamespaceConfig,
-    TagFilter, VersionConfig, default_discovery_refresh_interval_secs,
+    TagFilter, VersionConfig, discovery_refresh_interval_secs,
 };
 pub use discover::{ChannelService, ServiceClient, ServiceDiscover, ServiceDiscoverUpdater};
 pub use factory::{DiscoveryFactory, ServiceRegistry};
+pub use flare_core_base::config::EnvPrefix;
 pub use instance::{InstanceMetadata, ServiceInstance};
