@@ -17,7 +17,7 @@ pub const FLARE_PLATFORM_ISSUER: &str = "flare-platform";
 /// `KickTenant`).
 pub const CORE_PROJECTION_AUDIENCE: &str = "flare-core-projection";
 
-/// Audience of the read-only `ClientBuildStats.GetConnectionBuilds` assertion.
+/// Audience of the read-only `ClientBuildStatsService.GetConnectionBuilds` assertion.
 pub const CORE_BUILD_STATS_AUDIENCE: &str = "flare-core-build-stats";
 
 /// Subject of the platform projection worker.
