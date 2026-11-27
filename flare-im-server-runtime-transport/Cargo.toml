@@ -36,7 +36,7 @@ proto = ["dep:flare-proto"]
 flare-im-server-runtime-base = { workspace = true }
 flare-proto = { workspace = true, optional = true }
 flare-im-server-runtime-infra = { workspace = true }
-flare-im-server-runtime-runtime = { workspace = true }
+flare-im-server-runtime-lifecycle = { workspace = true }
 
 # ===== 异步运行时 (通用) =====
 tokio = { workspace = true }

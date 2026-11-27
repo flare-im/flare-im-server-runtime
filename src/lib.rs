@@ -10,7 +10,7 @@
 //!
 //! - [`flare_im_server_runtime_base`] provides context, errors, configuration, IDs, and
 //!   shared service types.
-//! - [`flare_im_server_runtime_runtime`] provides service lifecycle, task orchestration,
+//! - [`flare_im_server_runtime_lifecycle`] provides service lifecycle, task orchestration,
 //!   health checks, shutdown signals, and state tracking.
 //! - [`flare_im_server_runtime_infra`] provides KV, authentication, metrics, and telemetry
 //!   helpers.
@@ -35,7 +35,7 @@
 pub use flare_im_server_runtime_base;
 pub use flare_im_server_runtime_infra;
 pub use flare_im_server_runtime_messaging;
-pub use flare_im_server_runtime_runtime;
+pub use flare_im_server_runtime_lifecycle;
 pub use flare_im_server_runtime_transport;
 
 // Common module re-exports.
@@ -152,12 +152,12 @@ pub use flare_im_server_runtime_infra::telemetry::{
 };
 
 // Runtime types.
-pub use flare_im_server_runtime_runtime::ServiceRuntime;
-pub use flare_im_server_runtime_runtime::config as runtime_config;
-pub use flare_im_server_runtime_runtime::task;
+pub use flare_im_server_runtime_lifecycle::ServiceRuntime;
+pub use flare_im_server_runtime_lifecycle::config as runtime_config;
+pub use flare_im_server_runtime_lifecycle::task;
 
 // Runtime module.
-pub use flare_im_server_runtime_runtime as runtime;
+pub use flare_im_server_runtime_lifecycle as runtime;
 
 // Service discovery client.
 #[cfg(feature = "discovery")]

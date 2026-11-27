@@ -2,7 +2,7 @@
 //!
 //! 实现 Task trait,使 MQ 消费者可以被 ServiceRuntime 管理
 
-use flare_im_server_runtime_runtime::task::{Task, TaskResult};
+use flare_im_server_runtime_lifecycle::task::{Task, TaskResult};
 use std::future::Future;
 use std::pin::Pin;
 

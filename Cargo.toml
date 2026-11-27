@@ -4,7 +4,7 @@ members = [
     "flare-im-server-runtime-transport",
     "flare-im-server-runtime-infra",
     "flare-im-server-runtime-messaging",
-    "flare-im-server-runtime-runtime",
+    "flare-im-server-runtime-lifecycle",
 ]
 resolver = "2"
 
@@ -89,7 +89,7 @@ flare-im-server-runtime-base = { version = "1.1.1", path = "flare-im-server-runt
 flare-im-server-runtime-transport = { version = "1.1.1", path = "flare-im-server-runtime-transport" }
 flare-im-server-runtime-infra = { version = "1.1.1", path = "flare-im-server-runtime-infra" }
 flare-im-server-runtime-messaging = { version = "1.1.1", path = "flare-im-server-runtime-messaging" }
-flare-im-server-runtime-runtime = { version = "1.1.1", path = "flare-im-server-runtime-runtime" }
+flare-im-server-runtime-lifecycle = { version = "1.1.1", path = "flare-im-server-runtime-lifecycle" }
 
 # ===== Proto =====
 flare-proto = { version = "2.2.0", path = "../flare-im-protocol-grpc/crates/flare-proto" }
@@ -147,7 +147,7 @@ flare-im-server-runtime-base = { workspace = true }
 flare-im-server-runtime-transport = { workspace = true }
 flare-im-server-runtime-infra = { workspace = true }
 flare-im-server-runtime-messaging = { workspace = true }
-flare-im-server-runtime-runtime = { workspace = true }
+flare-im-server-runtime-lifecycle = { workspace = true }
 
 [dev-dependencies]
 tokio-test = "0.4"

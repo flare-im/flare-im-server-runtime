@@ -81,7 +81,7 @@ flare-im-server-runtime = { version = "1.0.1", features = ["full"] }
 | Crate | 用途 |
 |-------|-------|
 | `flare-im-server-runtime-base` | 上下文、错误、配置、ID 以及共享类型。 |
-| `flare-im-server-runtime-runtime` | 服务生命周期、任务编排、健康检查、优雅关闭以及状态追踪。 |
+| `flare-im-server-runtime-lifecycle` | 服务生命周期、任务编排、健康检查、优雅关闭以及状态追踪。 |
 | `flare-im-server-runtime-infra` | KV、token 校验、鉴权辅助工具以及遥测配置。 |
 | `flare-im-server-runtime-transport` | HTTP、gRPC、服务发现以及传输中间件。 |
 | `flare-im-server-runtime-messaging` | 事件总线、主题总线、NATS、Kafka、生产者、消费者以及重试辅助工具。 |
@@ -112,7 +112,7 @@ Application service
 flare-im-server-runtime        re-export layer for service code
       |
 +-------------------+---------------------+--------------------+
-| flare-im-server-runtime-base   | flare-im-server-runtime-runtime  | flare-im-server-runtime-infra   |
+| flare-im-server-runtime-base   | flare-im-server-runtime-lifecycle  | flare-im-server-runtime-infra   |
 | context/errors/id | lifecycle/tasks     | auth/kv/telemetry  |
 +-------------------+---------------------+--------------------+
       |
@@ -169,7 +169,7 @@ passed。目前只有 etcd（`localhost:2379`）与 Consul（`localhost:8500`）
 发布整个工作区时，先发布依赖 crate：
 
 1. `flare-im-server-runtime-base`
-2. `flare-im-server-runtime-runtime`
+2. `flare-im-server-runtime-lifecycle`
 3. `flare-im-server-runtime-infra`
 4. `flare-im-server-runtime-transport`
 5. `flare-im-server-runtime-messaging`

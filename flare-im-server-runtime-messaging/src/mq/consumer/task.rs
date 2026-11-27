@@ -1,11 +1,11 @@
-//! MQ 消费者与 `flare_im_server_runtime_runtime::task::Task` 的桥接
+//! MQ 消费者与 `flare_im_server_runtime_lifecycle::task::Task` 的桥接
 //!
 //! 通用「拉取型」MQ 消费者实现 [MqConsumer]，经 [MqConsumerTask] 注册到 `ServiceRuntime`。
 
 use std::future::Future;
 use std::pin::Pin;
 
-use flare_im_server_runtime_runtime::task::{Task, TaskResult};
+use flare_im_server_runtime_lifecycle::task::{Task, TaskResult};
 
 /// 在 `ServiceRuntime` 中运行的 MQ 消费者契约（JetStream / NATS 等）
 pub trait MqConsumer: Send + Sync {

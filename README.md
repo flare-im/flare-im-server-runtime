@@ -66,7 +66,7 @@ The workspace also publishes the lower-level crates with the same version:
 | Crate | Purpose |
 |-------|---------|
 | `flare-im-server-runtime-base` | Context, errors, configuration, IDs, and shared types. |
-| `flare-im-server-runtime-runtime` | Service lifecycle, task orchestration, health, shutdown, and state tracking. |
+| `flare-im-server-runtime-lifecycle` | Service lifecycle, task orchestration, health, shutdown, and state tracking. |
 | `flare-im-server-runtime-infra` | KV, token validation, auth helpers, and telemetry setup. |
 | `flare-im-server-runtime-transport` | HTTP, gRPC, service discovery, and transport middleware. |
 | `flare-im-server-runtime-messaging` | Event bus, topic bus, NATS, Kafka, producers, consumers, and retry helpers. |
@@ -98,7 +98,7 @@ Application service
 flare-im-server-runtime        re-export layer for service code
       |
 +-------------------+---------------------+--------------------+
-| flare-im-server-runtime-base   | flare-im-server-runtime-runtime  | flare-im-server-runtime-infra   |
+| flare-im-server-runtime-base   | flare-im-server-runtime-lifecycle  | flare-im-server-runtime-infra   |
 | context/errors/id | lifecycle/tasks     | auth/kv/telemetry  |
 +-------------------+---------------------+--------------------+
       |
@@ -157,7 +157,7 @@ skipping it. New tests that need external services follow the same rule.
 When publishing the full workspace, publish dependency crates first:
 
 1. `flare-im-server-runtime-base`
-2. `flare-im-server-runtime-runtime`
+2. `flare-im-server-runtime-lifecycle`
 3. `flare-im-server-runtime-infra`
 4. `flare-im-server-runtime-transport`
 5. `flare-im-server-runtime-messaging`

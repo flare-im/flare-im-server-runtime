@@ -6,7 +6,7 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
 
-use flare_im_server_runtime_runtime::task::{Task, TaskResult};
+use flare_im_server_runtime_lifecycle::task::{Task, TaskResult};
 
 /// gRPC 服务适配器
 ///

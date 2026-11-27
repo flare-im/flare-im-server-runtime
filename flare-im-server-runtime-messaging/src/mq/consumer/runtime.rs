@@ -1,9 +1,9 @@
 //! MQ 消费者运行时
 //!
 //! 负责消费循环、并发控制、优雅关闭等运行时功能。
-//! 轮询/退避/并发与 `flare_im_server_runtime_runtime::config::PollWorkerConfig`、`flare_im_server_runtime_runtime::config::RuntimeConfig` 对齐。
+//! 轮询/退避/并发与 `flare_im_server_runtime_lifecycle::config::PollWorkerConfig`、`flare_im_server_runtime_lifecycle::config::RuntimeConfig` 对齐。
 //!
-//! 与 [super::task::MqConsumer] / `flare_im_server_runtime_runtime::ServiceRuntime` 集成：使用 [ConsumerRuntimeTask]，
+//! 与 [super::task::MqConsumer] / `flare_im_server_runtime_lifecycle::ServiceRuntime` 集成：使用 [ConsumerRuntimeTask]，
 //! 通过 `ServiceRuntime::add_mq_consumer` 或 `ServiceRuntime::add_mq_consumer_runtime` 注册。
 
 use std::collections::{HashMap, HashSet};
@@ -17,8 +17,8 @@ use tokio::sync::{Mutex, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::Duration;
 
-use flare_im_server_runtime_runtime::config::{PollWorkerConfig, RuntimeConfig};
-use flare_im_server_runtime_runtime::task::TaskResult;
+use flare_im_server_runtime_lifecycle::config::{PollWorkerConfig, RuntimeConfig};
+use flare_im_server_runtime_lifecycle::task::TaskResult;
 
 use super::task::MqConsumer;
 
