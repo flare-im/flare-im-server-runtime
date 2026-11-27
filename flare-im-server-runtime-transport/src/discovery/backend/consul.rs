@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use reqwest::Client as HttpClient;
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
@@ -29,12 +29,6 @@ pub struct ConsulAgent {
 }
 
 impl ConsulAgent {
-    /// 过渡用：旧的 `DiscoveryFactory` 入口共用这一个实例。调用方都改为注入后删除。
-    pub fn shared() -> &'static ConsulAgent {
-        static SHARED: LazyLock<ConsulAgent> = LazyLock::new(ConsulAgent::new);
-        &SHARED
-    }
-
     /// 本地 Consul 必须直连：系统 / 环境 HTTP 代理会拦截 localhost，导致注册失败。
     ///
     /// reqwest 只在 TLS 后端初始化失败时建不出 client，这时进程本就无法工作，所以在启动时直接 panic。

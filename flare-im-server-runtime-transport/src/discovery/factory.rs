@@ -24,61 +24,6 @@ use crate::discovery::{
 pub struct DiscoveryFactory;
 
 impl DiscoveryFactory {
-    /// 旧入口：用进程共享的 [`ConsulAgent::shared`]。调用方迁到 `*_with_consul` 后删除。
-    pub async fn create_backend(
-        config: &DiscoveryConfig,
-    ) -> Result<Arc<dyn DiscoveryBackend>, Box<dyn std::error::Error + Send + Sync>> {
-        Self::create_backend_with_consul(ConsulAgent::shared(), config).await
-    }
-
-    /// 旧入口，见 [`Self::create_backend`]。
-    pub async fn create_discover(
-        config: DiscoveryConfig,
-    ) -> Result<(ServiceDiscover, ServiceDiscoverUpdater), Box<dyn std::error::Error + Send + Sync>>
-    {
-        Self::create_discover_with_consul(ConsulAgent::shared(), config).await
-    }
-
-    /// 旧入口，见 [`Self::create_backend`]。
-    pub async fn create_with_defaults(
-        env: EnvPrefix,
-        backend_type: BackendType,
-        backend_endpoints: Vec<String>,
-        service_type: String,
-    ) -> Result<(ServiceDiscover, ServiceDiscoverUpdater), Box<dyn std::error::Error + Send + Sync>>
-    {
-        Self::create_with_defaults_with_consul(
-            ConsulAgent::shared(),
-            env,
-            backend_type,
-            backend_endpoints,
-            service_type,
-        )
-        .await
-    }
-
-    /// 旧入口，见 [`Self::create_backend`]。
-    pub async fn register_and_discover(
-        env: EnvPrefix,
-        backend_type: BackendType,
-        backend_endpoints: Vec<String>,
-        service_type: String,
-        instance: ServiceInstance,
-    ) -> Result<
-        (ServiceRegistry, ServiceDiscover, ServiceDiscoverUpdater),
-        Box<dyn std::error::Error + Send + Sync>,
-    > {
-        Self::register_and_discover_with_consul(
-            ConsulAgent::shared(),
-            env,
-            backend_type,
-            backend_endpoints,
-            service_type,
-            instance,
-        )
-        .await
-    }
-
     /// 从配置创建服务发现后端
     pub async fn create_backend_with_consul(
         consul: &ConsulAgent,

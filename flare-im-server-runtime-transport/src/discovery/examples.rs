@@ -5,6 +5,8 @@
 /// 示例 0: 快速构建（服务注册 + 发现，推荐用于生产环境）
 #[allow(dead_code)]
 async fn example_quick_start() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // 一个进程一个 Consul 句柄，注册和发现共用。
+    let consul = crate::discovery::ConsulAgent::new();
     use crate::discovery::{BackendType, DiscoveryFactory, InstanceMetadata, ServiceInstance};
     use std::collections::HashMap;
     use std::net::SocketAddr;
@@ -33,7 +35,8 @@ async fn example_quick_start() -> Result<(), Box<dyn std::error::Error + Send + 
     };
 
     // 快速构建：服务注册 + 发现（使用最优默认配置）
-    let (registry, discover, _updater) = DiscoveryFactory::register_and_discover(
+    let (registry, discover, _updater) = DiscoveryFactory::register_and_discover_with_consul(
+        &consul,
         crate::discovery::EnvPrefix::new("FLARE_EXAMPLE"),
         BackendType::Etcd,
         vec!["http://localhost:2379".to_string()],
@@ -63,6 +66,8 @@ async fn example_quick_start() -> Result<(), Box<dyn std::error::Error + Send + 
 /// 示例 1: 服务注册
 #[allow(dead_code)]
 async fn example_service_registration() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // 一个进程一个 Consul 句柄，注册和发现共用。
+    let consul = crate::discovery::ConsulAgent::new();
     use crate::discovery::{
         BackendType, DiscoveryConfig, DiscoveryFactory, InstanceMetadata, ServiceInstance,
     };
@@ -87,7 +92,7 @@ async fn example_service_registration() -> Result<(), Box<dyn std::error::Error 
     };
 
     // 创建后端
-    let backend = DiscoveryFactory::create_backend(&config).await?;
+    let backend = DiscoveryFactory::create_backend_with_consul(&consul, &config).await?;
 
     // 注册服务实例
     let instance = ServiceInstance {
@@ -126,6 +131,8 @@ async fn example_service_registration() -> Result<(), Box<dyn std::error::Error 
 /// 示例 2: 使用 etcd 后端创建服务发现
 #[allow(dead_code)]
 async fn example_etcd_discovery() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // 一个进程一个 Consul 句柄，注册和发现共用。
+    let consul = crate::discovery::ConsulAgent::new();
     use crate::discovery::{BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy};
     use serde_json::json;
     use std::collections::HashMap;
@@ -149,7 +156,8 @@ async fn example_etcd_discovery() -> Result<(), Box<dyn std::error::Error + Send
     };
 
     // 创建服务发现器（带自动刷新）
-    let (discover, updater) = DiscoveryFactory::create_discover(config).await?;
+    let (discover, updater) =
+        DiscoveryFactory::create_discover_with_consul(&consul, config).await?;
 
     // 注意：由于 Endpoint 不是 tower::Service，不能直接用于 Balance
     // 实际使用时应该：
@@ -167,6 +175,8 @@ async fn example_etcd_discovery() -> Result<(), Box<dyn std::error::Error + Send
 /// 示例 2: 使用 Consul 后端
 #[allow(dead_code)]
 async fn example_consul_discovery() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // 一个进程一个 Consul 句柄，注册和发现共用。
+    let consul = crate::discovery::ConsulAgent::new();
     use crate::discovery::{BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy};
     use serde_json::json;
     use std::collections::HashMap;
@@ -187,7 +197,8 @@ async fn example_consul_discovery() -> Result<(), Box<dyn std::error::Error + Se
         refresh_interval: Some(30),
     };
 
-    let (discover, _updater) = DiscoveryFactory::create_discover(config).await?;
+    let (discover, _updater) =
+        DiscoveryFactory::create_discover_with_consul(&consul, config).await?;
 
     // 注意：由于 Endpoint 不是 tower::Service，不能直接用于 Balance
     // 实际使用时应该手动选择实例并创建 Channel
@@ -199,6 +210,8 @@ async fn example_consul_discovery() -> Result<(), Box<dyn std::error::Error + Se
 /// 示例 3: 使用 DNS 后端
 #[allow(dead_code)]
 async fn example_dns_discovery() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // 一个进程一个 Consul 句柄，注册和发现共用。
+    let consul = crate::discovery::ConsulAgent::new();
     use crate::discovery::{BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy};
     use serde_json::json;
     use std::collections::HashMap;
@@ -227,7 +240,8 @@ async fn example_dns_discovery() -> Result<(), Box<dyn std::error::Error + Send 
         refresh_interval: Some(60),
     };
 
-    let (discover, _updater) = DiscoveryFactory::create_discover(config).await?;
+    let (discover, _updater) =
+        DiscoveryFactory::create_discover_with_consul(&consul, config).await?;
 
     // 注意：由于 Endpoint 不是 tower::Service，不能直接用于 Balance
     // 实际使用时应该手动选择实例并创建 Channel
@@ -239,6 +253,8 @@ async fn example_dns_discovery() -> Result<(), Box<dyn std::error::Error + Send 
 /// 示例 4: 与 tonic 客户端集成（Channel 池 + 重试）
 #[allow(dead_code)]
 async fn example_tonic_integration() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // 一个进程一个 Consul 句柄，注册和发现共用。
+    let consul = crate::discovery::ConsulAgent::new();
     use crate::discovery::{BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy};
     use serde_json::json;
     use std::collections::HashMap;
@@ -266,7 +282,8 @@ async fn example_tonic_integration() -> Result<(), Box<dyn std::error::Error + S
         refresh_interval: Some(30),
     };
 
-    let (discover, updater) = DiscoveryFactory::create_discover(config).await?;
+    let (discover, updater) =
+        DiscoveryFactory::create_discover_with_consul(&consul, config).await?;
 
     // 创建服务客户端（集成 Channel 缓存和 P2C 负载均衡）
     use crate::discovery::ServiceClient;
@@ -319,6 +336,8 @@ async fn example_tonic_integration() -> Result<(), Box<dyn std::error::Error + S
 /// 示例 7: 健康检查（失败节点暂时剔除）
 #[allow(dead_code)]
 async fn example_health_check() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // 一个进程一个 Consul 句柄，注册和发现共用。
+    let consul = crate::discovery::ConsulAgent::new();
     use crate::discovery::{BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy};
     use serde_json::json;
     use std::collections::HashMap;
@@ -346,7 +365,8 @@ async fn example_health_check() -> Result<(), Box<dyn std::error::Error + Send +
         refresh_interval: Some(30),
     };
 
-    let (discover, _updater) = DiscoveryFactory::create_discover(config).await?;
+    let (discover, _updater) =
+        DiscoveryFactory::create_discover_with_consul(&consul, config).await?;
 
     // 健康检查会自动运行，失败的节点会被暂时剔除
     // 当节点恢复健康后，会自动重新加入负载均衡池
@@ -372,6 +392,8 @@ async fn example_health_check() -> Result<(), Box<dyn std::error::Error + Send +
 /// 示例 8: 异步并发批量调用
 #[allow(dead_code)]
 async fn example_batch_concurrent_calls() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // 一个进程一个 Consul 句柄，注册和发现共用。
+    let consul = crate::discovery::ConsulAgent::new();
     use crate::discovery::{BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy};
     use futures::future;
     use serde_json::json;
@@ -393,7 +415,8 @@ async fn example_batch_concurrent_calls() -> Result<(), Box<dyn std::error::Erro
         refresh_interval: Some(30),
     };
 
-    let (discover, _updater) = DiscoveryFactory::create_discover(config).await?;
+    let (discover, _updater) =
+        DiscoveryFactory::create_discover_with_consul(&consul, config).await?;
 
     use crate::discovery::ServiceClient;
     let client = ServiceClient::new(discover);
@@ -469,6 +492,8 @@ async fn example_batch_concurrent_calls() -> Result<(), Box<dyn std::error::Erro
 #[allow(dead_code)]
 async fn example_with_namespace_and_version() -> Result<(), Box<dyn std::error::Error + Send + Sync>>
 {
+    // 一个进程一个 Consul 句柄，注册和发现共用。
+    let consul = crate::discovery::ConsulAgent::new();
     use crate::discovery::{
         BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy, NamespaceConfig,
         VersionConfig,
@@ -499,7 +524,8 @@ async fn example_with_namespace_and_version() -> Result<(), Box<dyn std::error::
         refresh_interval: Some(30),
     };
 
-    let (discover, _updater) = DiscoveryFactory::create_discover(config).await?;
+    let (discover, _updater) =
+        DiscoveryFactory::create_discover_with_consul(&consul, config).await?;
 
     // 注意：由于 Endpoint 不是 tower::Service，不能直接用于 Balance
     // 实际使用时应该手动选择实例并创建 Channel
@@ -511,6 +537,8 @@ async fn example_with_namespace_and_version() -> Result<(), Box<dyn std::error::
 /// 示例 6: 带自定义标签过滤
 #[allow(dead_code)]
 async fn example_with_tags() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // 一个进程一个 Consul 句柄，注册和发现共用。
+    let consul = crate::discovery::ConsulAgent::new();
     use crate::discovery::{
         BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy, TagFilter,
     };
@@ -544,7 +572,8 @@ async fn example_with_tags() -> Result<(), Box<dyn std::error::Error + Send + Sy
         refresh_interval: Some(30),
     };
 
-    let (discover, _updater) = DiscoveryFactory::create_discover(config).await?;
+    let (discover, _updater) =
+        DiscoveryFactory::create_discover_with_consul(&consul, config).await?;
 
     // 注意：由于 Endpoint 不是 tower::Service，不能直接用于 Balance
     // 实际使用时应该手动选择实例并创建 Channel
