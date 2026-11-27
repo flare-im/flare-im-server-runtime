@@ -12,7 +12,7 @@
 mkdir flare && cd flare
 git clone https://github.com/flare-im/flare-im-protocol.git
 git clone https://github.com/flare-im/flare-im-server-runtime.git
-cd flare-server-core && cargo check
+cd flare-im-server-runtime && cargo check
 ```
 
 
@@ -39,53 +39,53 @@ cd flare-server-core && cargo check
 > 边界详情见 [GOVERNANCE.md](.github/GOVERNANCE.md)。
 
 
-[![Crates.io](https://img.shields.io/crates/v/flare-server-core.svg)](https://crates.io/crates/flare-server-core)
-[![Documentation](https://docs.rs/flare-server-core/badge.svg)](https://docs.rs/flare-server-core)
+[![Crates.io](https://img.shields.io/crates/v/flare-im-server-runtime.svg)](https://crates.io/crates/flare-im-server-runtime)
+[![Documentation](https://docs.rs/flare-im-server-runtime/badge.svg)](https://docs.rs/flare-im-server-runtime)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.94%2B-orange.svg)](https://www.rust-lang.org/)
 
-`flare-server-core` 是 Flare IM 各项服务所使用的服务端基础设施工具包。它把可复用的
+`flare-im-server-runtime` 是 Flare IM 各项服务所使用的服务端基础设施工具包。它把可复用的
 运行时、传输、消息、鉴权、上下文传播、服务发现、遥测以及错误处理等构建块，打包成
 一组小而可组合的 crate。
 
 本包与业务无关：它不承载 IM 产品规则、收件箱同步策略、内容审核或租户专属的工作流。
 这些应归属于应用服务和更上层的领域 crate。
 
-API 文档：[docs.rs/flare-server-core](https://docs.rs/flare-server-core)
+API 文档：[docs.rs/flare-im-server-runtime](https://docs.rs/flare-im-server-runtime)
 
 ## 安装
 
 ```toml
 [dependencies]
-flare-server-core = "1.0.1"
+flare-im-server-runtime = "1.0.1"
 ```
 
 按功能聚焦的示例：
 
 ```toml
 # HTTP + 鉴权 + 遥测
-flare-server-core = { version = "1.0.1", features = ["http", "auth", "telemetry"] }
+flare-im-server-runtime = { version = "1.0.1", features = ["http", "auth", "telemetry"] }
 
 # 带服务发现的 gRPC 服务
-flare-server-core = { version = "1.0.1", features = ["grpc", "discovery"] }
+flare-im-server-runtime = { version = "1.0.1", features = ["grpc", "discovery"] }
 
 # 事件与 MQ 集成
-flare-server-core = { version = "1.0.1", features = ["nats", "kafka"] }
+flare-im-server-runtime = { version = "1.0.1", features = ["nats", "kafka"] }
 
 # 全部功能
-flare-server-core = { version = "1.0.1", features = ["full"] }
+flare-im-server-runtime = { version = "1.0.1", features = ["full"] }
 ```
 
 该工作区还以相同版本发布了各个更底层的 crate：
 
 | Crate | 用途 |
 |-------|-------|
-| `flare-core-base` | 上下文、错误、配置、ID 以及共享类型。 |
-| `flare-core-runtime` | 服务生命周期、任务编排、健康检查、优雅关闭以及状态追踪。 |
-| `flare-core-infra` | KV、token 校验、鉴权辅助工具以及遥测配置。 |
-| `flare-core-transport` | HTTP、gRPC、服务发现以及传输中间件。 |
-| `flare-core-messaging` | 事件总线、主题总线、NATS、Kafka、生产者、消费者以及重试辅助工具。 |
-| `flare-server-core` | 面向服务端应用的聚合再导出 crate。 |
+| `flare-im-server-runtime-base` | 上下文、错误、配置、ID 以及共享类型。 |
+| `flare-im-server-runtime-runtime` | 服务生命周期、任务编排、健康检查、优雅关闭以及状态追踪。 |
+| `flare-im-server-runtime-infra` | KV、token 校验、鉴权辅助工具以及遥测配置。 |
+| `flare-im-server-runtime-transport` | HTTP、gRPC、服务发现以及传输中间件。 |
+| `flare-im-server-runtime-messaging` | 事件总线、主题总线、NATS、Kafka、生产者、消费者以及重试辅助工具。 |
+| `flare-im-server-runtime` | 面向服务端应用的聚合再导出 crate。 |
 
 它们全部使用版本 `1.0.1`，以便应用团队保持依赖版本对齐。
 
@@ -109,15 +109,15 @@ flare-server-core = { version = "1.0.1", features = ["full"] }
 ```text
 Application service
       |
-flare-server-core        re-export layer for service code
+flare-im-server-runtime        re-export layer for service code
       |
 +-------------------+---------------------+--------------------+
-| flare-core-base   | flare-core-runtime  | flare-core-infra   |
+| flare-im-server-runtime-base   | flare-im-server-runtime-runtime  | flare-im-server-runtime-infra   |
 | context/errors/id | lifecycle/tasks     | auth/kv/telemetry  |
 +-------------------+---------------------+--------------------+
       |
 +------------------------+------------------------+
-| flare-core-transport   | flare-core-messaging   |
+| flare-im-server-runtime-transport   | flare-im-server-runtime-messaging   |
 | HTTP/gRPC/discovery    | eventbus/MQ/NATS/Kafka |
 +------------------------+------------------------+
 ```
@@ -125,7 +125,7 @@ flare-server-core        re-export layer for service code
 ## 运行时示例
 
 ```rust,no_run
-use flare_server_core::ServiceRuntime;
+use flare_im_server_runtime::ServiceRuntime;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -142,7 +142,7 @@ async fn main() -> anyhow::Result<()> {
 ## 上下文与错误
 
 ```rust
-use flare_server_core::{Context, ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::{Context, ErrorBuilder, ErrorCode, Result};
 
 fn require_tenant(ctx: &Context) -> Result<&str> {
     ctx.tenant_id().ok_or_else(|| {
@@ -158,7 +158,7 @@ fn require_tenant(ctx: &Context) -> Result<&str> {
 ```bash
 cargo test --workspace --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
-cargo package -p flare-server-core
+cargo package -p flare-im-server-runtime
 ```
 
 需要外部服务的用例统一标 `#[ignore = "requires ..."]`，上面的命令把它们记为 ignored，不会记为
@@ -168,12 +168,12 @@ passed。目前只有 etcd（`localhost:2379`）与 Consul（`localhost:8500`）
 
 发布整个工作区时，先发布依赖 crate：
 
-1. `flare-core-base`
-2. `flare-core-runtime`
-3. `flare-core-infra`
-4. `flare-core-transport`
-5. `flare-core-messaging`
-6. `flare-server-core`
+1. `flare-im-server-runtime-base`
+2. `flare-im-server-runtime-runtime`
+3. `flare-im-server-runtime-infra`
+4. `flare-im-server-runtime-transport`
+5. `flare-im-server-runtime-messaging`
+6. `flare-im-server-runtime`
 
 ## 许可证
 

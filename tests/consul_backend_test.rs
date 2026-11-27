@@ -3,8 +3,8 @@
 //! 用例都标了 `#[ignore]`：默认的 `cargo test` 只记为 ignored；`-- --ignored` 显式运行时
 //! Consul 必须可达，否则直接失败，不会把没跑的用例记为通过。
 
-use flare_server_core::discovery::backend::consul::ConsulBackend;
-use flare_server_core::discovery::{
+use flare_im_server_runtime::discovery::backend::consul::ConsulBackend;
+use flare_im_server_runtime::discovery::{
     BackendType, DiscoveryBackend, DiscoveryConfig, EnvPrefix, NamespaceConfig, ServiceInstance,
 };
 use serde_json::json;
@@ -27,7 +27,7 @@ fn create_consul_config() -> DiscoveryConfig {
         }),
         version: None,
         tag_filters: vec![],
-        load_balance: flare_server_core::discovery::LoadBalanceStrategy::RoundRobin,
+        load_balance: flare_im_server_runtime::discovery::LoadBalanceStrategy::RoundRobin,
         health_check: None,
         refresh_interval: Some(30),
     }

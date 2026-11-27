@@ -1,10 +1,10 @@
 [workspace]
 members = [
-    "flare-core-base",
-    "flare-core-transport",
-    "flare-core-infra",
-    "flare-core-messaging",
-    "flare-core-runtime",
+    "flare-im-server-runtime-base",
+    "flare-im-server-runtime-transport",
+    "flare-im-server-runtime-infra",
+    "flare-im-server-runtime-messaging",
+    "flare-im-server-runtime-runtime",
 ]
 resolver = "2"
 
@@ -85,17 +85,17 @@ rdkafka = { version = "0.36", features = ["cmake-build"] }
 prometheus = "0.14"
 
 # ===== 内部 crate =====
-flare-core-base = { version = "1.1.1", path = "flare-core-base" }
-flare-core-transport = { version = "1.1.1", path = "flare-core-transport" }
-flare-core-infra = { version = "1.1.1", path = "flare-core-infra" }
-flare-core-messaging = { version = "1.1.1", path = "flare-core-messaging" }
-flare-core-runtime = { version = "1.1.1", path = "flare-core-runtime" }
+flare-im-server-runtime-base = { version = "1.1.1", path = "flare-im-server-runtime-base" }
+flare-im-server-runtime-transport = { version = "1.1.1", path = "flare-im-server-runtime-transport" }
+flare-im-server-runtime-infra = { version = "1.1.1", path = "flare-im-server-runtime-infra" }
+flare-im-server-runtime-messaging = { version = "1.1.1", path = "flare-im-server-runtime-messaging" }
+flare-im-server-runtime-runtime = { version = "1.1.1", path = "flare-im-server-runtime-runtime" }
 
 # ===== Proto =====
 flare-proto = { version = "2.2.0", path = "../flare-im-protocol-grpc/crates/flare-proto" }
 
 [package]
-name = "flare-server-core"
+name = "flare-im-server-runtime"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -106,14 +106,14 @@ keywords = ["microservices", "grpc", "server", "service-discovery", "tonic"]
 categories = ["network-programming", "asynchronous", "web-programming"]
 repository.workspace = true
 homepage.workspace = true
-documentation = "https://docs.rs/flare-server-core"
+documentation = "https://docs.rs/flare-im-server-runtime"
 readme = "README.md"
 
 [package.metadata.docs.rs]
 all-features = true
 
 [lib]
-name = "flare_server_core"
+name = "flare_im_server_runtime"
 path = "src/lib.rs"
 
 [features]
@@ -121,33 +121,33 @@ path = "src/lib.rs"
 default = []
 
 # 传输层功能
-http = ["flare-core-transport/http"]
-grpc = ["flare-core-transport/grpc"]
-discovery = ["flare-core-transport/discovery"]
+http = ["flare-im-server-runtime-transport/http"]
+grpc = ["flare-im-server-runtime-transport/grpc"]
+discovery = ["flare-im-server-runtime-transport/discovery"]
 
 # 消息队列功能
-nats = ["flare-core-messaging/nats"]
-kafka = ["flare-core-messaging/kafka"]
+nats = ["flare-im-server-runtime-messaging/nats"]
+kafka = ["flare-im-server-runtime-messaging/kafka"]
 
 # 基础设施功能
-kv = ["flare-core-infra/kv"]
-postgres = ["flare-core-infra/postgres"]
-auth = ["flare-core-infra/auth"]
-telemetry = ["flare-core-infra/telemetry"]
+kv = ["flare-im-server-runtime-infra/kv"]
+postgres = ["flare-im-server-runtime-infra/postgres"]
+auth = ["flare-im-server-runtime-infra/auth"]
+telemetry = ["flare-im-server-runtime-infra/telemetry"]
 
 # Proto 支持
-proto = ["flare-core-base/proto", "flare-core-transport/proto", "flare-core-messaging/proto"]
+proto = ["flare-im-server-runtime-base/proto", "flare-im-server-runtime-transport/proto", "flare-im-server-runtime-messaging/proto"]
 
 # 完整功能
 full = ["http", "grpc", "discovery", "nats", "kafka", "kv", "postgres", "auth", "telemetry", "proto"]
 
 [dependencies]
 # 内部 crate
-flare-core-base = { workspace = true }
-flare-core-transport = { workspace = true }
-flare-core-infra = { workspace = true }
-flare-core-messaging = { workspace = true }
-flare-core-runtime = { workspace = true }
+flare-im-server-runtime-base = { workspace = true }
+flare-im-server-runtime-transport = { workspace = true }
+flare-im-server-runtime-infra = { workspace = true }
+flare-im-server-runtime-messaging = { workspace = true }
+flare-im-server-runtime-runtime = { workspace = true }
 
 [dev-dependencies]
 tokio-test = "0.4"

@@ -1,6 +1,6 @@
 # API Key material contract
 
-`flare_core_infra::auth::api_key` implements business-neutral API Key material;
+`flare_im_server_runtime_infra::auth::api_key` implements business-neutral API Key material;
 it does not grant any IAM role, app binding, scope or runtime permission.
 
 The only accepted wire shape is `flr_{live|test}_{key_id}_{secret}`:
@@ -37,7 +37,7 @@ filter out the INFO span in the independent OTLP test):
 
 ```sh
 rtk proxy env -u RUST_LOG cargo test --offline --workspace
-rtk proxy cargo clippy --offline -p flare-core-infra --all-targets -- -D warnings
+rtk proxy cargo clippy --offline -p flare-im-server-runtime-infra --all-targets -- -D warnings
 ```
 
 ## Local policy primitive

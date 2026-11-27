@@ -7,8 +7,8 @@
 //! 所以这里钉死闭环：mint_token 用的那套参数签出的 token，
 //! 必须能被网关实际使用的 `CoreJwtTokenValidator` 验过。
 
-use flare_server_core::TokenService;
-use flare_server_core::auth::CompositeTokenValidator;
+use flare_im_server_runtime::TokenService;
+use flare_im_server_runtime::auth::CompositeTokenValidator;
 use std::sync::Arc;
 
 /// 与 examples/mint_token.rs 保持一致。改这里的话那边也要改。

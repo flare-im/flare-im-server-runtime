@@ -27,7 +27,7 @@
 //! 注意：**默认密钥仅供本地 demo。** 生产环境必须通过 `FLARE_TOKEN_SECRET` 注入
 //! 强密钥，且与服务端配置一致 —— 弱密钥意味着任何人都能伪造任意用户的 token。
 
-use flare_server_core::TokenService;
+use flare_im_server_runtime::TokenService;
 
 /// 服务端没有内置默认密钥 —— `scripts/start_server.sh` 会随机生成一把存进
 /// `flare-im-core-server/logs/.dev-token-secret`，并注入给各网关。所以本工具**必须**

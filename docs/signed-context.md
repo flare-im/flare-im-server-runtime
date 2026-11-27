@@ -23,7 +23,7 @@ actor ID、租户、角色、可选 credential ID、request ID 和唯一 jti。U
 代签别的用户。
 
 ```rust,ignore
-use flare_server_core::{
+use flare_im_server_runtime::{
     SignedActorType, SignedContextIdentity, SignedContextLayer,
     SignedContextSigner, SignedContextVerifier, set_signed_context_token,
 };
@@ -104,8 +104,8 @@ Context 才带令牌，元数据身份或匿名上下文不转发任何东西。
 Core 侧与 IM Server `flare-im-common::auth` 同一规则：
 
 ```rust,ignore
-use flare_server_core::{require_staff_permission, require_staff_permission_any, staff_claims};
-use flare_core_infra::auth::core_admin::permission;
+use flare_im_server_runtime::{require_staff_permission, require_staff_permission_any, staff_claims};
+use flare_im_server_runtime_infra::auth::core_admin::permission;
 
 let claims = require_staff_permission(&ctx, permission::USERS_KICK)?;
 // 未验签上下文 UNAUTHENTICATED；非 Staff 或 permission 不符 PERMISSION_DENIED。
@@ -113,7 +113,7 @@ let claims = require_staff_permission(&ctx, permission::USERS_KICK)?;
 
 ### Core 管理路由契约
 
-`flare_core_infra::auth::core_admin` 是 Core 管理面的路由表：每条路由的方法、相对管理根的路径
+`flare_im_server_runtime_infra::auth::core_admin` 是 Core 管理面的路由表：每条路由的方法、相对管理根的路径
 模式、权限码（`core:conversations:read`、`core:users:kick`、`core:hooks:write` 等）、是否写、
 是否仅平台员工。IM Server 网关 admin 分区用 `resolve(method, path)` 决定要签进 Staff 上下文的权限码，
 Core admin-gateway 用同一张表校验收到的码；两端共用一份，不会漂移。

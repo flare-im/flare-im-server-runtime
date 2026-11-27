@@ -13,7 +13,7 @@ the real cause.
 mkdir flare && cd flare
 git clone https://github.com/flare-im/flare-im-protocol.git
 git clone https://github.com/flare-im/flare-im-server-runtime.git
-cd flare-server-core && cargo check
+cd flare-im-server-runtime && cargo check
 ```
 
 
@@ -22,12 +22,12 @@ cd flare-server-core && cargo check
 The open-source stack provides business-neutral messaging and pluggable authentication. Use the Core quickstart with a locally signed token or integrate your identity service through the Core authentication contract. Flare IM provides account, contact and group features in a separate stack. See [Governance](.github/GOVERNANCE.md) for the boundary.
 
 
-[![Crates.io](https://img.shields.io/crates/v/flare-server-core.svg)](https://crates.io/crates/flare-server-core)
-[![Documentation](https://docs.rs/flare-server-core/badge.svg)](https://docs.rs/flare-server-core)
+[![Crates.io](https://img.shields.io/crates/v/flare-im-server-runtime.svg)](https://crates.io/crates/flare-im-server-runtime)
+[![Documentation](https://docs.rs/flare-im-server-runtime/badge.svg)](https://docs.rs/flare-im-server-runtime)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.94%2B-orange.svg)](https://www.rust-lang.org/)
 
-`flare-server-core` is the server-side infrastructure toolkit used by Flare IM
+`flare-im-server-runtime` is the server-side infrastructure toolkit used by Flare IM
 services. It packages reusable runtime, transport, messaging, authentication,
 context propagation, service discovery, telemetry, and error-handling building
 blocks into a small set of composable crates.
@@ -36,41 +36,41 @@ The package is business-neutral: it does not own IM product rules, inbox sync
 policy, moderation, or tenant-specific workflows. Those belong in application
 services and higher-level domain crates.
 
-API documentation: [docs.rs/flare-server-core](https://docs.rs/flare-server-core)
+API documentation: [docs.rs/flare-im-server-runtime](https://docs.rs/flare-im-server-runtime)
 
 ## Installation
 
 ```toml
 [dependencies]
-flare-server-core = "1.0.1"
+flare-im-server-runtime = "1.0.1"
 ```
 
 Feature-focused examples:
 
 ```toml
 # HTTP + auth + telemetry
-flare-server-core = { version = "1.0.1", features = ["http", "auth", "telemetry"] }
+flare-im-server-runtime = { version = "1.0.1", features = ["http", "auth", "telemetry"] }
 
 # gRPC service with discovery
-flare-server-core = { version = "1.0.1", features = ["grpc", "discovery"] }
+flare-im-server-runtime = { version = "1.0.1", features = ["grpc", "discovery"] }
 
 # Eventing and MQ integrations
-flare-server-core = { version = "1.0.1", features = ["nats", "kafka"] }
+flare-im-server-runtime = { version = "1.0.1", features = ["nats", "kafka"] }
 
 # Everything
-flare-server-core = { version = "1.0.1", features = ["full"] }
+flare-im-server-runtime = { version = "1.0.1", features = ["full"] }
 ```
 
 The workspace also publishes the lower-level crates with the same version:
 
 | Crate | Purpose |
 |-------|---------|
-| `flare-core-base` | Context, errors, configuration, IDs, and shared types. |
-| `flare-core-runtime` | Service lifecycle, task orchestration, health, shutdown, and state tracking. |
-| `flare-core-infra` | KV, token validation, auth helpers, and telemetry setup. |
-| `flare-core-transport` | HTTP, gRPC, service discovery, and transport middleware. |
-| `flare-core-messaging` | Event bus, topic bus, NATS, Kafka, producers, consumers, and retry helpers. |
-| `flare-server-core` | Aggregated re-export crate for server applications. |
+| `flare-im-server-runtime-base` | Context, errors, configuration, IDs, and shared types. |
+| `flare-im-server-runtime-runtime` | Service lifecycle, task orchestration, health, shutdown, and state tracking. |
+| `flare-im-server-runtime-infra` | KV, token validation, auth helpers, and telemetry setup. |
+| `flare-im-server-runtime-transport` | HTTP, gRPC, service discovery, and transport middleware. |
+| `flare-im-server-runtime-messaging` | Event bus, topic bus, NATS, Kafka, producers, consumers, and retry helpers. |
+| `flare-im-server-runtime` | Aggregated re-export crate for server applications. |
 
 All of them use version `1.0.1` so application teams can keep dependency
 versions aligned.
@@ -95,15 +95,15 @@ versions aligned.
 ```text
 Application service
       |
-flare-server-core        re-export layer for service code
+flare-im-server-runtime        re-export layer for service code
       |
 +-------------------+---------------------+--------------------+
-| flare-core-base   | flare-core-runtime  | flare-core-infra   |
+| flare-im-server-runtime-base   | flare-im-server-runtime-runtime  | flare-im-server-runtime-infra   |
 | context/errors/id | lifecycle/tasks     | auth/kv/telemetry  |
 +-------------------+---------------------+--------------------+
       |
 +------------------------+------------------------+
-| flare-core-transport   | flare-core-messaging   |
+| flare-im-server-runtime-transport   | flare-im-server-runtime-messaging   |
 | HTTP/gRPC/discovery    | eventbus/MQ/NATS/Kafka |
 +------------------------+------------------------+
 ```
@@ -111,7 +111,7 @@ flare-server-core        re-export layer for service code
 ## Runtime Example
 
 ```rust,no_run
-use flare_server_core::ServiceRuntime;
+use flare_im_server_runtime::ServiceRuntime;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -128,7 +128,7 @@ async fn main() -> anyhow::Result<()> {
 ## Context And Errors
 
 ```rust
-use flare_server_core::{Context, ErrorBuilder, ErrorCode, Result};
+use flare_im_server_runtime::{Context, ErrorBuilder, ErrorCode, Result};
 
 fn require_tenant(ctx: &Context) -> Result<&str> {
     ctx.tenant_id().ok_or_else(|| {
@@ -144,7 +144,7 @@ For package-level checks:
 ```bash
 cargo test --workspace --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
-cargo package -p flare-server-core
+cargo package -p flare-im-server-runtime
 ```
 
 Tests that need a running service are marked `#[ignore = "requires ..."]`, so the
@@ -156,12 +156,12 @@ skipping it. New tests that need external services follow the same rule.
 
 When publishing the full workspace, publish dependency crates first:
 
-1. `flare-core-base`
-2. `flare-core-runtime`
-3. `flare-core-infra`
-4. `flare-core-transport`
-5. `flare-core-messaging`
-6. `flare-server-core`
+1. `flare-im-server-runtime-base`
+2. `flare-im-server-runtime-runtime`
+3. `flare-im-server-runtime-infra`
+4. `flare-im-server-runtime-transport`
+5. `flare-im-server-runtime-messaging`
+6. `flare-im-server-runtime`
 
 ## License
 
