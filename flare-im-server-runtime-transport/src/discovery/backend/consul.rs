@@ -583,13 +583,12 @@ fn apply_location_metadata(instance: &mut ServiceInstance, service: &serde_json:
 }
 
 impl ConsulBackend {
-    async fn discover_uncached(
+    /// 向 Consul 要这个服务的健康条目（可只要通过检查的），限流时报错。
+    async fn fetch_health_entries(
         &self,
         service_type: &str,
-        namespace: Option<&str>,
-        version: Option<&str>,
         tags: Option<&HashMap<String, String>>,
-    ) -> Result<Vec<ServiceInstance>, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<Vec<serde_json::Value>, Box<dyn std::error::Error + Send + Sync>> {
         let passing_only = passing_only_from(self.env.var("CONSUL_PASSING_ONLY").ok().as_deref());
 
         let url = format!("{}/v1/health/service/{}", self.consul_url, service_type);
@@ -642,6 +641,17 @@ impl ConsulBackend {
                 resp_text.chars().take(200).collect::<String>()
             )
         })?;
+        Ok(services)
+    }
+
+    async fn discover_uncached(
+        &self,
+        service_type: &str,
+        namespace: Option<&str>,
+        version: Option<&str>,
+        tags: Option<&HashMap<String, String>>,
+    ) -> Result<Vec<ServiceInstance>, Box<dyn std::error::Error + Send + Sync>> {
+        let services = self.fetch_health_entries(service_type, tags).await?;
 
         let total_services_count = services.len();
         tracing::trace!(
@@ -652,75 +662,9 @@ impl ConsulBackend {
 
         let mut instances = Vec::new();
         for svc in services {
-            let service = svc.get("Service").ok_or("Invalid service format")?;
-            let address = service
-                .get("Address")
-                .and_then(|v| v.as_str())
-                .ok_or("Missing address")?;
-            let port = service
-                .get("Port")
-                .and_then(|v| v.as_u64())
-                .ok_or("Missing port")?;
-
-            // 注册进 Consul 的地址**可能是主机名**（容器编排里就是服务名），
-            // 而 `SocketAddr::parse` 只认 IP 字面量。以前直接 parse，遇到主机名会
-            // 整个发现调用失败（`?` 会中断整批实例），调用方于是退到静态兜底 ——
-            // 表现是「服务明明注册着，却发现不到」。
-            //
-            // 所以先按 IP 解析，失败再走一次 DNS。IP 字面量的路径一字不变。
-            let endpoint = format!("{}:{}", address, port);
-            let socket_addr = match endpoint.parse::<SocketAddr>() {
-                Ok(addr) => addr,
-                Err(_) => match tokio::net::lookup_host(&endpoint).await {
-                    Ok(mut addrs) => addrs.next().ok_or_else(|| {
-                        format!("Invalid address: {endpoint} resolved to nothing")
-                    })?,
-                    Err(e) => {
-                        // 单个实例解析不了不该拖垮整批：跳过它，其余照常返回。
-                        tracing::warn!(
-                            service_type = %service_type,
-                            endpoint = %endpoint,
-                            error = %e,
-                            "skip instance: address is neither an IP nor resolvable"
-                        );
-                        continue;
-                    }
-                },
+            let Some(instance) = instance_from_health_entry(service_type, &svc).await? else {
+                continue;
             };
-
-            let default_id = format!("{}-{}", service_type, address);
-            let instance_id = service
-                .get("ID")
-                .and_then(|v| v.as_str())
-                .unwrap_or(&default_id);
-
-            let mut instance = ServiceInstance::new(service_type, instance_id, socket_addr);
-
-            if let Some(tags_array) = service.get("Tags").and_then(|v| v.as_array()) {
-                for tag in tags_array {
-                    if let Some(tag_str) = tag.as_str() {
-                        if let Some((key, value)) = tag_str.split_once('=') {
-                            instance = instance.with_tag(key, value);
-                        } else {
-                            instance = instance.with_tag(tag_str, "true");
-                        }
-                    }
-                }
-            }
-            apply_location_metadata(&mut instance, service);
-
-            let instance_tags: Vec<String> = instance
-                .tags
-                .iter()
-                .map(|(k, v)| format!("{}={}", k, v))
-                .collect();
-            tracing::trace!(
-                service_type = %service_type,
-                instance_id = %instance.instance_id,
-                address = %instance.address,
-                tags = ?instance_tags,
-                "Found service instance from Consul"
-            );
 
             if let Some(ns) = namespace
                 && !instance.matches_namespace(Some(ns))
@@ -753,6 +697,83 @@ impl ConsulBackend {
 
         Ok(instances)
     }
+}
+
+/// 一条 Consul 健康条目转成服务实例；地址既不是 IP 也解析不了时跳过（返回 `None`）。
+async fn instance_from_health_entry(
+    service_type: &str,
+    svc: &serde_json::Value,
+) -> Result<Option<ServiceInstance>, Box<dyn std::error::Error + Send + Sync>> {
+    let service = svc.get("Service").ok_or("Invalid service format")?;
+    let address = service
+        .get("Address")
+        .and_then(|v| v.as_str())
+        .ok_or("Missing address")?;
+    let port = service
+        .get("Port")
+        .and_then(|v| v.as_u64())
+        .ok_or("Missing port")?;
+
+    // 注册进 Consul 的地址**可能是主机名**（容器编排里就是服务名），
+    // 而 `SocketAddr::parse` 只认 IP 字面量。以前直接 parse，遇到主机名会
+    // 整个发现调用失败（`?` 会中断整批实例），调用方于是退到静态兜底 ——
+    // 表现是「服务明明注册着，却发现不到」。
+    //
+    // 所以先按 IP 解析，失败再走一次 DNS。IP 字面量的路径一字不变。
+    let endpoint = format!("{}:{}", address, port);
+    let socket_addr = match endpoint.parse::<SocketAddr>() {
+        Ok(addr) => addr,
+        Err(_) => match tokio::net::lookup_host(&endpoint).await {
+            Ok(mut addrs) => addrs
+                .next()
+                .ok_or_else(|| format!("Invalid address: {endpoint} resolved to nothing"))?,
+            Err(e) => {
+                // 单个实例解析不了不该拖垮整批：跳过它，其余照常返回。
+                tracing::warn!(
+                    service_type = %service_type,
+                    endpoint = %endpoint,
+                    error = %e,
+                    "skip instance: address is neither an IP nor resolvable"
+                );
+                return Ok(None);
+            }
+        },
+    };
+
+    let default_id = format!("{}-{}", service_type, address);
+    let instance_id = service
+        .get("ID")
+        .and_then(|v| v.as_str())
+        .unwrap_or(&default_id);
+
+    let mut instance = ServiceInstance::new(service_type, instance_id, socket_addr);
+
+    if let Some(tags_array) = service.get("Tags").and_then(|v| v.as_array()) {
+        for tag in tags_array {
+            if let Some(tag_str) = tag.as_str() {
+                if let Some((key, value)) = tag_str.split_once('=') {
+                    instance = instance.with_tag(key, value);
+                } else {
+                    instance = instance.with_tag(tag_str, "true");
+                }
+            }
+        }
+    }
+    apply_location_metadata(&mut instance, service);
+
+    let instance_tags: Vec<String> = instance
+        .tags
+        .iter()
+        .map(|(k, v)| format!("{}={}", k, v))
+        .collect();
+    tracing::trace!(
+        service_type = %service_type,
+        instance_id = %instance.instance_id,
+        address = %instance.address,
+        tags = ?instance_tags,
+        "Found service instance from Consul"
+    );
+    Ok(Some(instance))
 }
 
 #[cfg(test)]
