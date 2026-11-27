@@ -1,11 +1,11 @@
-//! Context 工具函数 (gRPC 相关)
+//! 从 gRPC 请求提取上下文
 
 use flare_im_server_runtime_base::context::Ctx;
 use tonic::{Request, Status};
 
+use crate::grpc::metadata_context::metadata_codec::decode_context_from_metadata;
 use crate::grpc::middleware::context::get_context;
 use crate::grpc::middleware::signed_context::VerifiedContext;
-use crate::grpc::utils::metadata_codec::decode_context_from_metadata;
 
 // -----------------------------------------------------------------------------
 // gRPC Request 提取函数

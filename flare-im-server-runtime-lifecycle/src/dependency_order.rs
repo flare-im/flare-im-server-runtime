@@ -1,4 +1,4 @@
-//! 拓扑排序实现
+//! 按依赖关系排序（拓扑排序）
 //!
 //! 用于确定任务的启动顺序
 
@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 /// # 示例
 ///
 /// ```rust
-/// use flare_im_server_runtime_lifecycle::utils::topological_sort;
+/// use flare_im_server_runtime_lifecycle::dependency_order::topological_sort;
 ///
 /// let items = vec![
 ///     ("task-a".to_string(), vec![]),

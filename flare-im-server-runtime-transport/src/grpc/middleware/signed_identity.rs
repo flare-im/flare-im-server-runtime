@@ -23,7 +23,7 @@ use tonic::body::Body;
 use tonic::metadata::{MetadataMap, MetadataValue};
 use tower::{Layer, Service};
 
-use crate::grpc::utils::decode_context_from_metadata;
+use crate::grpc::metadata_context::decode_context_from_metadata;
 
 use super::signed_context::{
     SIGNED_CONTEXT_HEADER, VerifiedContext, verify_signed_context_metadata,
@@ -292,7 +292,7 @@ mod tests {
     use tonic::Request;
 
     use super::*;
-    use crate::grpc::utils::require_ctx_from_request;
+    use crate::grpc::metadata_context::require_ctx_from_request;
 
     type Seen = Arc<Mutex<Option<(Ctx, bool)>>>;
 

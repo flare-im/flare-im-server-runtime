@@ -34,8 +34,8 @@
 // Re-export all lower-level crates.
 pub use flare_im_server_runtime_base;
 pub use flare_im_server_runtime_infra;
-pub use flare_im_server_runtime_messaging;
 pub use flare_im_server_runtime_lifecycle;
+pub use flare_im_server_runtime_messaging;
 pub use flare_im_server_runtime_transport;
 
 // Common module re-exports.
@@ -43,19 +43,7 @@ pub use flare_im_server_runtime_base::config;
 pub use flare_im_server_runtime_base::context;
 pub use flare_im_server_runtime_base::error;
 
-// Utility module. With `grpc`, this also includes gRPC context helpers.
-#[cfg(not(feature = "grpc"))]
-pub use flare_im_server_runtime_base::utils;
-
-#[cfg(feature = "grpc")]
-pub mod utils {
-    // Base utilities.
-    pub use flare_im_server_runtime_base::utils::*;
-    // gRPC utilities.
-    pub use flare_im_server_runtime_transport::grpc::utils::{
-        extract_ctx_from_request_opt, require_ctx_from_request,
-    };
-}
+pub use flare_im_server_runtime_base::context_mapping;
 
 // Error types and macros.
 pub use flare_im_server_runtime_base::error::{ErrorCode, FlareError};
@@ -71,9 +59,9 @@ pub use flare_im_server_runtime_base::config::{
     Config, EnvPrefix, MeshConfig, RegistryConfig, ServerConfig, ServiceConfig, StorageConfig,
 };
 
-// gRPC utilities.
+// gRPC request context extraction.
 #[cfg(feature = "grpc")]
-pub use flare_im_server_runtime_transport::grpc::utils::{
+pub use flare_im_server_runtime_transport::grpc::metadata_context::{
     extract_ctx_from_request_opt, require_ctx_from_request,
 };
 

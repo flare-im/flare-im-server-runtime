@@ -63,6 +63,7 @@
 
 // Module declarations.
 pub mod config;
+pub mod dependency_order;
 pub mod error;
 pub mod health;
 pub mod metrics;
@@ -73,22 +74,21 @@ pub mod runtime;
 pub mod signal;
 pub mod state;
 pub mod task;
-pub mod utils;
 
 // Re-exports
 pub use config::RuntimeConfig;
+pub use dependency_order::topological_sort;
 pub use error::{
     HealthError, MetricsError, MiddlewareError, PluginError, RegistryError, RuntimeError,
 };
 pub use health::{HealthCheck, HealthCheckResult, HealthChecker};
 pub use metrics::MetricsCollector;
 pub use middleware::{Middleware, MiddlewareChain};
-pub use plugin::{Plugin, PluginContext, PluginChain};
+pub use plugin::{Plugin, PluginChain, PluginContext};
 pub use registry::{ServiceRegistration, ServiceRegistry};
 pub use runtime::{HealthFailureAction, ServiceRuntime};
 pub use signal::{
     ChannelSignal, CompositeSignal, CtrlCSignal, ShutdownSignal, UnixSignal, UnixSignalKind,
 };
 pub use state::{RuntimeEvent, StateEvent, StateTracker, TaskSnapshot};
-pub use task::{SpawnTask, Task, TaskSupervisor, TaskResult, TaskState};
-pub use utils::topological_sort;
+pub use task::{SpawnTask, Task, TaskResult, TaskState, TaskSupervisor};

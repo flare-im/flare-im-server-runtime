@@ -19,7 +19,7 @@ English · [中文](README.zh-CN.md)
 - `src/config`: Configuration structs and layered readers.
 - `src/i18n`: Default translations and language resource interfaces.
 - `src/types`: Base type definitions for services.
-- `src/utils`: Cross-module utility functions.
+- `src/context_mapping.rs`: Ctx field extraction and Ctx <-> map conversion.
 
 ## Configuration Scheme (Env First, TOML as Fallback)
 

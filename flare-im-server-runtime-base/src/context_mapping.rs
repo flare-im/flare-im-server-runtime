@@ -1,4 +1,4 @@
-//! Context 工具函数 (基础,不依赖 gRPC)
+//! Ctx 字段提取与 Ctx <-> HashMap 映射 (不依赖 gRPC)
 
 use crate::context::{ActorContext, ActorType, Context, Ctx, keys};
 use std::collections::HashMap;

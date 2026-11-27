@@ -4,7 +4,7 @@
 
 use tonic::Request;
 
-use crate::grpc::utils::encode_context_to_metadata;
+use crate::grpc::metadata_context::encode_context_to_metadata;
 use flare_im_server_runtime_base::context::Context;
 
 /// 将 Context 编码到 gRPC 请求的 metadata。

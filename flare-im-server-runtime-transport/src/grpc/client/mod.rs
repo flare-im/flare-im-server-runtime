@@ -34,8 +34,8 @@ pub mod context;
 pub mod interceptor;
 pub mod signed_context;
 
-// 从 utils 导入编解码功能
-pub use crate::grpc::utils::{decode_context_from_metadata, encode_context_to_metadata};
+// 从 metadata_context 导入编解码功能
+pub use crate::grpc::metadata_context::{decode_context_from_metadata, encode_context_to_metadata};
 
 // 拦截器
 pub use interceptor::{

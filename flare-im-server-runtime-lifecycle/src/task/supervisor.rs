@@ -4,9 +4,9 @@
 
 use super::{Task, TaskResult, TaskState};
 use crate::config::RuntimeConfig;
+use crate::dependency_order::topological_sort;
 use crate::error::RuntimeError;
 use crate::state::StateTracker;
-use crate::utils::topological_sort;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;

@@ -18,11 +18,11 @@
 
 pub mod config;
 pub mod context;
+pub mod context_mapping;
 pub mod error;
 pub mod i18n;
 pub mod id;
 pub mod platform_auth;
-pub mod utils;
 
 // Re-exports - Context
 pub use context::{

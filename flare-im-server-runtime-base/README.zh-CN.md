@@ -19,7 +19,7 @@
 - `src/config`：配置结构体与分层读取器。
 - `src/i18n`：默认翻译与语言资源接口。
 - `src/types`：服务基础类型定义。
-- `src/utils`：跨模块工具函数。
+- `src/context_mapping.rs`：Ctx 字段提取与 Ctx <-> map 互转。
 
 ## 配置方案（Env 优先，TOML 兜底）
 

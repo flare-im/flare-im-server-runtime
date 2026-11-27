@@ -43,7 +43,7 @@ pub fn verify_signed_context_metadata(
 }
 
 /// Marker created only after verification (or explicit anonymous admission).
-/// It cannot be deserialized from headers. `context_utils` uses its presence to
+/// It cannot be deserialized from headers. `metadata_context::request_context` uses its presence to
 /// prevent legacy metadata from filling blank identity fields.
 pub struct VerifiedContext {
     claims: Option<SignedContextClaims>,
@@ -328,7 +328,7 @@ mod tests {
     use tonic::Request;
 
     use super::*;
-    use crate::grpc::utils::require_ctx_from_request;
+    use crate::grpc::metadata_context::require_ctx_from_request;
 
     #[derive(Clone)]
     struct ObservingService(Arc<Mutex<Option<(Ctx, bool)>>>);

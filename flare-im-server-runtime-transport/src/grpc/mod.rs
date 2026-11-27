@@ -2,8 +2,8 @@
 //!
 //! 提供 gRPC 客户端、服务端、拦截器、中间件等能力
 
-// ===== 工具函数 (基础,不依赖其他模块) =====
-pub mod utils;
+// ===== gRPC metadata 与请求上下文 (基础,不依赖其他模块) =====
+pub mod metadata_context;
 
 // ===== 客户端 =====
 pub mod client;

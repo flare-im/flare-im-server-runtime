@@ -1,14 +1,14 @@
 //! MQ Context 传播工具
 //!
 //! 提供统一的 Context ↔ Headers 转换逻辑，用于 JetStream、NATS 等消息队列。
-//! 基于 `utils::context` 模块的 `ctx_to_map` 和 `map_to_ctx` 实现。
+//! 基于 `context_mapping` 模块的 `ctx_to_map` 和 `map_to_ctx` 实现。
 
 use flare_im_server_runtime_base::context::Ctx;
 use std::collections::HashMap;
 
 /// 将 Ctx 编码为 MQ Headers (HashMap<String, String>)
 ///
-/// 基于 `utils::ctx_to_map`，确保与 gRPC metadata 键名一致。
+/// 基于 `context_mapping::ctx_to_map`，确保与 gRPC metadata 键名一致。
 ///
 /// # 示例
 ///
@@ -25,12 +25,12 @@ use std::collections::HashMap;
 /// assert_eq!(headers.get("x-request-id"), Some(&"req-1".to_string()));
 /// ```
 pub fn ctx_to_mq_headers(ctx: &Ctx) -> HashMap<String, String> {
-    flare_im_server_runtime_base::utils::ctx_to_map(ctx)
+    flare_im_server_runtime_base::context_mapping::ctx_to_map(ctx)
 }
 
 /// 从 MQ Headers (HashMap<String, String>) 解码为 Ctx
 ///
-/// 基于 `utils::map_to_ctx`，缺失的 request_id 会生成新 UUID。
+/// 基于 `context_mapping::map_to_ctx`，缺失的 request_id 会生成新 UUID。
 ///
 /// # 示例
 ///
@@ -46,7 +46,7 @@ pub fn ctx_to_mq_headers(ctx: &Ctx) -> HashMap<String, String> {
 /// assert_eq!(ctx.user_id(), Some("u1"));
 /// ```
 pub fn mq_headers_to_ctx(headers: &HashMap<String, String>) -> Ctx {
-    flare_im_server_runtime_base::utils::map_to_ctx(headers)
+    flare_im_server_runtime_base::context_mapping::map_to_ctx(headers)
 }
 
 /// 将 Ctx 合并到现有的 Headers 中

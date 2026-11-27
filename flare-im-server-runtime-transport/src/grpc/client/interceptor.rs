@@ -6,7 +6,7 @@ use tonic::service::Interceptor;
 use tonic::{Request, Status};
 use uuid::Uuid;
 
-use crate::grpc::utils::{decode_context_from_metadata, encode_context_to_metadata};
+use crate::grpc::metadata_context::{decode_context_from_metadata, encode_context_to_metadata};
 use flare_im_server_runtime_base::context::Context;
 
 /// 客户端上下文拦截器配置
