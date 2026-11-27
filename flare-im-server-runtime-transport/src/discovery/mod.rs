@@ -12,6 +12,7 @@ pub mod factory;
 pub mod instance;
 
 pub use backend::DiscoveryBackend;
+pub use backend::consul::ConsulAgent;
 pub use balance::BalancedChannel;
 pub use config::{
     BackendType, DiscoveryConfig, HealthCheckConfig, LoadBalanceStrategy, NamespaceConfig,

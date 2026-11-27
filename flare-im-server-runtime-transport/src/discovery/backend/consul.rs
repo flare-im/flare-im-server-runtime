@@ -18,18 +18,38 @@ struct DiscoverCacheEntry {
     fetched_at: Instant,
 }
 
-static SHARED_CONSUL_HTTP: LazyLock<Arc<HttpClient>> = LazyLock::new(|| {
-    Arc::new(
-        HttpClient::builder()
+/// 进程级 Consul 句柄：共享 HTTP 连接池与发现缓存。
+///
+/// 每个进程在 bootstrap 里建一个，经 [`crate::discovery::DiscoveryFactory`] 注入每个 Consul 后端；
+/// 各 ServiceDiscover 各开 client 会占满 Consul 的并发连接上限。
+#[derive(Clone)]
+pub struct ConsulAgent {
+    http: Arc<HttpClient>,
+    discover_cache: Arc<Mutex<HashMap<String, DiscoverCacheEntry>>>,
+}
+
+impl ConsulAgent {
+    /// 过渡用：旧的 `DiscoveryFactory` 入口共用这一个实例。调用方都改为注入后删除。
+    pub fn shared() -> &'static ConsulAgent {
+        static SHARED: LazyLock<ConsulAgent> = LazyLock::new(ConsulAgent::new);
+        &SHARED
+    }
+
+    /// 本地 Consul 必须直连：系统 / 环境 HTTP 代理会拦截 localhost，导致注册失败。
+    ///
+    /// reqwest 只在 TLS 后端初始化失败时建不出 client，这时进程本就无法工作，所以在启动时直接 panic。
+    pub fn new() -> Self {
+        let http = HttpClient::builder()
             .no_proxy()
             .pool_max_idle_per_host(32)
             .build()
-            .expect("build shared Consul HTTP client"),
-    )
-});
-
-static CONSUL_DISCOVER_CACHE: LazyLock<Mutex<HashMap<String, DiscoverCacheEntry>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+            .expect("build Consul HTTP client");
+        Self {
+            http: Arc::new(http),
+            discover_cache: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+}
 
 fn discover_cache_ttl(env: EnvPrefix) -> Duration {
     Duration::from_secs(
@@ -73,6 +93,7 @@ fn response_is_rate_limited(status: reqwest::StatusCode, body: &str) -> bool {
 /// Consul 服务发现后端
 pub struct ConsulBackend {
     http_client: Arc<HttpClient>,
+    discover_cache: Arc<Mutex<HashMap<String, DiscoverCacheEntry>>>,
     consul_url: String,
     /// 调优变量前缀（`<prefix>_SERVICE_ADVERTISE_HOST`、`<prefix>_CONSUL_*`）
     env: EnvPrefix,
@@ -84,6 +105,7 @@ impl ConsulBackend {
     /// 创建新的 Consul 后端
     pub async fn new(
         config: &DiscoveryConfig,
+        agent: &ConsulAgent,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let consul_url = config
             .backend_config
@@ -98,12 +120,9 @@ impl ConsulBackend {
             .and_then(|ns| ns.default.clone())
             .unwrap_or_else(|| "default".to_string());
 
-        // 本地 Consul 必须直连；系统/环境 HTTP 代理会拦截 localhost 导致注册失败。
-        // 全进程共享连接池，避免每 ServiceDiscover 独立 client 占满 Consul 并发连接上限。
-        let http_client = SHARED_CONSUL_HTTP.clone();
-
         Ok(Self {
-            http_client,
+            http_client: agent.http.clone(),
+            discover_cache: agent.discover_cache.clone(),
             consul_url,
             env: config.env,
             _default_namespace: default_namespace,
@@ -309,7 +328,7 @@ impl DiscoveryBackend for ConsulBackend {
         let ttl = discover_cache_ttl(self.env);
 
         {
-            let cache = CONSUL_DISCOVER_CACHE.lock().await;
+            let cache = self.discover_cache.lock().await;
             if let Some(entry) = cache.get(&cache_key)
                 && entry.fetched_at.elapsed() < ttl
             {
@@ -322,7 +341,7 @@ impl DiscoveryBackend for ConsulBackend {
             .await
         {
             Ok(instances) => {
-                let mut cache = CONSUL_DISCOVER_CACHE.lock().await;
+                let mut cache = self.discover_cache.lock().await;
                 cache.insert(
                     cache_key,
                     DiscoverCacheEntry {
@@ -333,7 +352,7 @@ impl DiscoveryBackend for ConsulBackend {
                 Ok(instances)
             }
             Err(error) => {
-                let cache = CONSUL_DISCOVER_CACHE.lock().await;
+                let cache = self.discover_cache.lock().await;
                 if let Some(entry) = cache.get(&cache_key) {
                     tracing::warn!(
                         service_type = %service_type,

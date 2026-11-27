@@ -3,7 +3,7 @@
 //! 用例都标了 `#[ignore]`：默认的 `cargo test` 只记为 ignored；`-- --ignored` 显式运行时
 //! Consul 必须可达，否则直接失败，不会把没跑的用例记为通过。
 
-use flare_im_server_runtime::discovery::backend::consul::ConsulBackend;
+use flare_im_server_runtime::discovery::backend::consul::{ConsulAgent, ConsulBackend};
 use flare_im_server_runtime::discovery::{
     BackendType, DiscoveryBackend, DiscoveryConfig, EnvPrefix, NamespaceConfig, ServiceInstance,
 };
@@ -53,7 +53,7 @@ fn create_test_instance(id: &str, port: u16) -> ServiceInstance {
 async fn test_consul_backend_creation() {
     let config = create_consul_config();
 
-    ConsulBackend::new(&config)
+    ConsulBackend::new(&config, &ConsulAgent::new())
         .await
         .unwrap_or_else(|e| panic!("Consul not available at localhost:8500: {e}"));
 }
@@ -63,7 +63,7 @@ async fn test_consul_backend_creation() {
 async fn test_consul_register_and_discover() {
     let config = create_consul_config();
 
-    let backend = ConsulBackend::new(&config)
+    let backend = ConsulBackend::new(&config, &ConsulAgent::new())
         .await
         .unwrap_or_else(|e| panic!("Consul not available at localhost:8500: {e}"));
 
@@ -112,7 +112,7 @@ async fn test_consul_register_and_discover() {
 async fn test_consul_namespace_filtering() {
     let config = create_consul_config();
 
-    let backend = ConsulBackend::new(&config)
+    let backend = ConsulBackend::new(&config, &ConsulAgent::new())
         .await
         .unwrap_or_else(|e| panic!("Consul not available at localhost:8500: {e}"));
 
@@ -151,7 +151,7 @@ async fn test_consul_namespace_filtering() {
 async fn test_consul_version_filtering() {
     let config = create_consul_config();
 
-    let backend = ConsulBackend::new(&config)
+    let backend = ConsulBackend::new(&config, &ConsulAgent::new())
         .await
         .unwrap_or_else(|e| panic!("Consul not available at localhost:8500: {e}"));
 
@@ -193,7 +193,7 @@ async fn test_consul_version_filtering() {
 async fn test_consul_tag_filtering() {
     let config = create_consul_config();
 
-    let backend = ConsulBackend::new(&config)
+    let backend = ConsulBackend::new(&config, &ConsulAgent::new())
         .await
         .unwrap_or_else(|e| panic!("Consul not available at localhost:8500: {e}"));
 
@@ -244,7 +244,7 @@ async fn test_consul_tag_filtering() {
 async fn test_consul_unregister() {
     let config = create_consul_config();
 
-    let backend = ConsulBackend::new(&config)
+    let backend = ConsulBackend::new(&config, &ConsulAgent::new())
         .await
         .unwrap_or_else(|e| panic!("Consul not available at localhost:8500: {e}"));
 
@@ -285,7 +285,7 @@ async fn test_consul_unregister() {
 async fn test_consul_watch() {
     let config = create_consul_config();
 
-    let backend = ConsulBackend::new(&config)
+    let backend = ConsulBackend::new(&config, &ConsulAgent::new())
         .await
         .unwrap_or_else(|e| panic!("Consul not available at localhost:8500: {e}"));
 
@@ -321,7 +321,7 @@ async fn test_consul_watch() {
 async fn test_consul_health_check() {
     let config = create_consul_config();
 
-    let backend = ConsulBackend::new(&config)
+    let backend = ConsulBackend::new(&config, &ConsulAgent::new())
         .await
         .unwrap_or_else(|e| panic!("Consul not available at localhost:8500: {e}"));
 

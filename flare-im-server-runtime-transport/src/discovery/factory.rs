@@ -11,7 +11,7 @@ use tracing::{error, info, warn};
 
 use flare_im_server_runtime_base::config::EnvPrefix;
 
-use crate::discovery::backend::consul::ConsulBackend;
+use crate::discovery::backend::consul::{ConsulAgent, ConsulBackend};
 use crate::discovery::backend::dns::DnsBackend;
 use crate::discovery::backend::etcd::EtcdBackend;
 use crate::discovery::backend::mesh::MeshBackend;
@@ -24,8 +24,64 @@ use crate::discovery::{
 pub struct DiscoveryFactory;
 
 impl DiscoveryFactory {
-    /// 从配置创建服务发现后端
+    /// 旧入口：用进程共享的 [`ConsulAgent::shared`]。调用方迁到 `*_with_consul` 后删除。
     pub async fn create_backend(
+        config: &DiscoveryConfig,
+    ) -> Result<Arc<dyn DiscoveryBackend>, Box<dyn std::error::Error + Send + Sync>> {
+        Self::create_backend_with_consul(ConsulAgent::shared(), config).await
+    }
+
+    /// 旧入口，见 [`Self::create_backend`]。
+    pub async fn create_discover(
+        config: DiscoveryConfig,
+    ) -> Result<(ServiceDiscover, ServiceDiscoverUpdater), Box<dyn std::error::Error + Send + Sync>>
+    {
+        Self::create_discover_with_consul(ConsulAgent::shared(), config).await
+    }
+
+    /// 旧入口，见 [`Self::create_backend`]。
+    pub async fn create_with_defaults(
+        env: EnvPrefix,
+        backend_type: BackendType,
+        backend_endpoints: Vec<String>,
+        service_type: String,
+    ) -> Result<(ServiceDiscover, ServiceDiscoverUpdater), Box<dyn std::error::Error + Send + Sync>>
+    {
+        Self::create_with_defaults_with_consul(
+            ConsulAgent::shared(),
+            env,
+            backend_type,
+            backend_endpoints,
+            service_type,
+        )
+        .await
+    }
+
+    /// 旧入口，见 [`Self::create_backend`]。
+    pub async fn register_and_discover(
+        env: EnvPrefix,
+        backend_type: BackendType,
+        backend_endpoints: Vec<String>,
+        service_type: String,
+        instance: ServiceInstance,
+    ) -> Result<
+        (ServiceRegistry, ServiceDiscover, ServiceDiscoverUpdater),
+        Box<dyn std::error::Error + Send + Sync>,
+    > {
+        Self::register_and_discover_with_consul(
+            ConsulAgent::shared(),
+            env,
+            backend_type,
+            backend_endpoints,
+            service_type,
+            instance,
+        )
+        .await
+    }
+
+    /// 从配置创建服务发现后端
+    pub async fn create_backend_with_consul(
+        consul: &ConsulAgent,
         config: &DiscoveryConfig,
     ) -> Result<Arc<dyn DiscoveryBackend>, Box<dyn std::error::Error + Send + Sync>> {
         match config.backend {
@@ -34,7 +90,7 @@ impl DiscoveryFactory {
                 Ok(Arc::new(backend))
             }
             BackendType::Consul => {
-                let backend = ConsulBackend::new(config).await?;
+                let backend = ConsulBackend::new(config, consul).await?;
                 Ok(Arc::new(backend))
             }
             BackendType::Dns => {
@@ -49,17 +105,19 @@ impl DiscoveryFactory {
     }
 
     /// 从配置创建 ServiceDiscover（带自动刷新）
-    pub async fn create_discover(
+    pub async fn create_discover_with_consul(
+        consul: &ConsulAgent,
         config: DiscoveryConfig,
     ) -> Result<(ServiceDiscover, ServiceDiscoverUpdater), Box<dyn std::error::Error + Send + Sync>>
     {
-        let backend = Self::create_backend(&config).await?;
+        let backend = Self::create_backend_with_consul(consul, &config).await?;
         ServiceDiscover::from_backend(backend, config).await
     }
 
     /// 使用最优默认配置创建服务发现
     ///
     /// # 参数
+    /// * `consul` - 进程级 Consul 句柄（非 Consul 后端不用）
     /// * `env` - 调优变量的前缀（Core 传 `FLARE_CORE`，IM 传 `FLARE_IM`）
     /// * `backend_type` - 后端类型
     /// * `backend_endpoints` - 后端地址列表（如 etcd endpoints）
@@ -78,7 +136,8 @@ impl DiscoveryFactory {
     /// - **快速感知**：`<prefix>_SERVICE_HEARTBEAT_INTERVAL=15 <prefix>_CONSUL_TTL_SECONDS=30` → 故障检测 < 30s
     /// - **平衡模式**（推荐）：`<prefix>_SERVICE_HEARTBEAT_INTERVAL=20 <prefix>_CONSUL_TTL_SECONDS=45` → 故障检测 < 45s
     /// - **宽松模式**：`<prefix>_SERVICE_HEARTBEAT_INTERVAL=30 <prefix>_CONSUL_TTL_SECONDS=60` → 故障检测 < 60s
-    pub async fn create_with_defaults(
+    pub async fn create_with_defaults_with_consul(
+        consul: &ConsulAgent,
         env: EnvPrefix,
         backend_type: BackendType,
         backend_endpoints: Vec<String>,
@@ -141,7 +200,7 @@ impl DiscoveryFactory {
             refresh_interval: Some(discovery_refresh_interval_secs(env)),
         };
 
-        Self::create_discover(config).await
+        Self::create_discover_with_consul(consul, config).await
     }
 
     /// 快速构建：服务注册 + 发现（推荐用于生产环境）
@@ -149,6 +208,7 @@ impl DiscoveryFactory {
     /// 同时提供服务注册和发现功能，自动处理心跳续期和生命周期管理
     ///
     /// # 参数
+    /// * `consul` - 进程级 Consul 句柄（非 Consul 后端不用）
     /// * `env` - 调优变量的前缀（Core 传 `FLARE_CORE`，IM 传 `FLARE_IM`）
     /// * `backend_type` - 后端类型
     /// * `backend_endpoints` - 后端地址列表
@@ -170,7 +230,8 @@ impl DiscoveryFactory {
     /// - **快速感知**（关键服务）：心跳 15s，TTL 30s → 故障检测 < 30s
     /// - **平衡模式**（推荐）：心跳 20s，TTL 45s → 故障检测 < 45s
     /// - **宽松模式**（非关键服务）：心跳 30s，TTL 60s → 故障检测 < 60s
-    pub async fn register_and_discover(
+    pub async fn register_and_discover_with_consul(
+        consul: &ConsulAgent,
         env: EnvPrefix,
         backend_type: BackendType,
         backend_endpoints: Vec<String>,
@@ -222,7 +283,7 @@ impl DiscoveryFactory {
             refresh_interval: Some(discovery_refresh_interval_secs(env)),
         };
 
-        let backend = Self::create_backend(&config).await?;
+        let backend = Self::create_backend_with_consul(consul, &config).await?;
 
         // 注册服务实例
         backend.register(instance.clone()).await?;
