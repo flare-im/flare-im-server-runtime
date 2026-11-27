@@ -122,20 +122,17 @@ impl NatsConsumerConfig for ResolvedNatsConsumerConfig {
 }
 
 impl NatsMessageFetcher {
-    /// 创建新的 NATS JetStream 消息获取器
-    pub async fn new<C>(config: &C, subjects: Vec<String>) -> Result<Self, ConsumerError>
+    /// 创建或更新这组 subject 所属的业务 stream，返回 stream 名。
+    async fn ensure_stream<C>(
+        context: &jetstream::Context,
+        config: &C,
+        subjects: &[String],
+    ) -> Result<String, ConsumerError>
     where
         C: NatsConsumerConfig + Send + Sync,
     {
-        let client = super::connect::connect(config.nats_url())
-            .await
-            .map_err(ConsumerError::Connection)?;
-
-        let context = jetstream::new(client);
-        let manual_ack = config.enable_manual_ack();
-
         // 创建或更新业务 stream。业务只传 subjects，JetStream stream 由 core 统一解析。
-        let stream_spec = resolve_stream_for_subjects(config, &subjects)?;
+        let stream_spec = resolve_stream_for_subjects(config, subjects)?;
         let stream_name = stream_spec.name.clone();
         let stream = jetstream::stream::Config {
             name: stream_name.clone(),
@@ -165,16 +162,20 @@ impl NatsMessageFetcher {
                 .unwrap_or(raw),
             )
         })?;
+        Ok(stream_name)
+    }
 
-        // 创建 consumer
-        let consumer_name = if config.enable_durable() {
-            durable_consumer_name(config.consumer_group(), &stream_name, &subjects)
-        } else {
-            "ephemeral_consumer".to_string()
-        };
-
-        let consumer_name_for_prune = consumer_name.clone();
-        let consumer_config = PullConfig {
+    /// 拉取式 consumer 的配置，批量与超时和客户端拉取请求保持一致。
+    fn pull_config<C>(
+        config: &C,
+        subjects: &[String],
+        consumer_name: String,
+        manual_ack: bool,
+    ) -> PullConfig
+    where
+        C: NatsConsumerConfig + Send + Sync,
+    {
+        PullConfig {
             name: Some(consumer_name.clone()),
             durable_name: if config.enable_durable() {
                 Some(consumer_name)
@@ -186,7 +187,7 @@ impl NatsMessageFetcher {
             } else {
                 jetstream::consumer::AckPolicy::None
             },
-            filter_subjects: subjects.clone(),
+            filter_subjects: subjects.to_vec(),
             // 只对**新建**的 durable 生效：已存在的 durable 由服务端保留原有游标。
             deliver_policy: if config.deliver_from_new() {
                 jetstream::consumer::DeliverPolicy::New
@@ -199,7 +200,32 @@ impl NatsMessageFetcher {
             max_batch: config.batch_size().max(1) as i64,
             max_expires: std::time::Duration::from_millis(config.batch_timeout_ms().max(1)),
             ..Default::default()
+        }
+    }
+
+    /// 创建新的 NATS JetStream 消息获取器
+    pub async fn new<C>(config: &C, subjects: Vec<String>) -> Result<Self, ConsumerError>
+    where
+        C: NatsConsumerConfig + Send + Sync,
+    {
+        let client = super::connect::connect(config.nats_url())
+            .await
+            .map_err(ConsumerError::Connection)?;
+
+        let context = jetstream::new(client);
+        let manual_ack = config.enable_manual_ack();
+
+        let stream_name = Self::ensure_stream(&context, config, &subjects).await?;
+
+        // 创建 consumer
+        let consumer_name = if config.enable_durable() {
+            durable_consumer_name(config.consumer_group(), &stream_name, &subjects)
+        } else {
+            "ephemeral_consumer".to_string()
         };
+
+        let consumer_name_for_prune = consumer_name.clone();
+        let consumer_config = Self::pull_config(config, &subjects, consumer_name, manual_ack);
 
         let consumer = context
             .create_consumer_on_stream(consumer_config, stream_name.clone())
