@@ -52,21 +52,19 @@ let service = SignedContextLayer::new(verifier).layer(grpc_service);
 对有副作用的命令，应用层仍需用 jti 或明确的幂等键处理重复调用；传输层私网/TLS
 与最小角色授权仍是这段重放窗口的安全边界。
 
-## 迁移中的服务：签名优先（`SignedFirstContextLayer`）
+## 调用方会重复身份元数据的服务（`SignedIdentityLayer`）
 
-还有调用方只发裸 `x-tenant-id` / `x-user-id` 的服务（例如 Core 的会话读、Storage Reader 与
-同步），用 `SignedFirstContextLayer` 代替 `ContextLayer`：
+调用方用 `request_with_context` 同时写元数据与令牌的服务（例如 Core 的会话读、Storage Reader、
+同步与 Orchestrator 的事件入口），用 `SignedIdentityLayer`：
 
-- 带一个 `x-flare-ctx` 时验签，身份只取自声明；同时带来的裸 `x-tenant-id`、`x-user-id`、
-  `x-actor-id`、`x-actor-type`、`x-actor-roles` 必须与声明一致（`service`、`system` 没有用户，
-  带 `x-user-id` 即不一致），否则 `PERMISSION_DENIED`。通过后与 `SignedContextLayer` 一样剥离
-  裸身份头，`VerifiedContext::token()` 可供下游转发。
+- 每次调用必须带一个 `x-flare-ctx`，验签后身份只取自声明；不带、重复、伪造的令牌
+  `UNAUTHENTICATED`。同时带来的裸 `x-tenant-id`、`x-user-id`、`x-actor-id`、`x-actor-type`、
+  `x-actor-roles` 必须与声明一致（`service`、`system` 没有用户，带 `x-user-id` 即不一致），否则
+  `PERMISSION_DENIED`。通过后与 `SignedContextLayer` 一样剥离裸身份头，`VerifiedContext::token()`
+  可供下游转发。
 - 默认只收 `user`、`tenant_admin`、`service` 三类 actor（`allow_actor_types` 可改），其余
-  `PERMISSION_DENIED`；验签失败、重复或伪造的令牌 `UNAUTHENTICATED`。
-- 不带令牌：`require_signed(true)` 时 `UNAUTHENTICATED`；否则沿用元数据身份，与
-  `ContextLayer::allow_missing` 相同。
-- 没有验证器（未配公钥）：要求签名时一律 `UNAVAILABLE`；不要求时令牌无法校验、不带来任何
-  身份，仍按元数据，与未装这一层时相同。
+  `PERMISSION_DENIED`。
+- 构造时必须给验证器；没有公钥的进程启动失败，不存在「未签名沿用元数据」的模式。
 - `exempt_method("/pkg.Service/Method")` 标出由处理器自行鉴权的方法（如只认转发的 admin
   令牌的管理检索），它们沿用元数据上下文，不要求签名。
 

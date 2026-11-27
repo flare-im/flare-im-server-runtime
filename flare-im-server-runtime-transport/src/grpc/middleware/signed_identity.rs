@@ -1,17 +1,12 @@
-//! Signed-first identity boundary for services still migrating from legacy
-//! metadata identity.
+//! Signed identity boundary for services whose callers may repeat identity
+//! metadata next to the token.
 //!
-//! `SignedContextLayer` admits only `x-flare-ctx`. Services that still have
-//! callers sending bare `x-tenant-id` / `x-user-id` use this layer instead:
-//!
-//! - A single `x-flare-ctx` is verified and becomes the only identity. Bare
-//!   identity metadata that disagrees with it rejects the call, so a caller
-//!   cannot pair a valid token with another tenant or user. The bare identity
-//!   headers are then stripped, exactly as `SignedContextLayer` does.
-//! - Without a token the call fails when `require_signed` is set; otherwise it
-//!   keeps the legacy metadata context (what `ContextLayer::allow_missing` gave).
-//! - Methods marked exempt authenticate by other means (for example a forwarded
-//!   admin bearer checked by the handler) and keep the legacy context unchanged.
+//! Every call carries exactly one `x-flare-ctx`; it is verified and becomes the
+//! only identity. Bare identity metadata that disagrees with it rejects the call,
+//! so a caller cannot pair a valid token with another tenant or user. The bare
+//! identity headers are then stripped, exactly as `SignedContextLayer` does.
+//! Methods marked exempt authenticate by other means (for example a forwarded
+//! admin bearer checked by the handler) and keep the metadata context unchanged.
 
 use std::collections::BTreeSet;
 use std::convert::Infallible;
@@ -50,35 +45,20 @@ const DEFAULT_ALLOWED: [SignedActorType; 3] = [
 ];
 
 #[derive(Clone)]
-pub struct SignedFirstContextLayer {
-    verifier: Option<SignedContextVerifier>,
-    require_signed: bool,
+pub struct SignedIdentityLayer {
+    verifier: SignedContextVerifier,
     allowed: Arc<[SignedActorType]>,
     exempt_methods: Arc<BTreeSet<String>>,
 }
 
-impl SignedFirstContextLayer {
-    /// Signed context wins when present; unsigned calls keep the legacy context.
-    ///
-    /// Without a verifier the service cannot check tokens. While signing is not
-    /// required it then behaves exactly like `ContextLayer::allow_missing`: a
-    /// supplied token is ignored and the bare metadata decides, as before this
-    /// layer, so a receiver deployed without the public key keeps serving callers
-    /// that already sign. With signing required every call fails UNAVAILABLE.
-    pub fn new(verifier: Option<SignedContextVerifier>) -> Self {
+impl SignedIdentityLayer {
+    /// Refuse calls without one valid `x-flare-ctx` (UNAUTHENTICATED).
+    pub fn new(verifier: SignedContextVerifier) -> Self {
         Self {
             verifier,
-            require_signed: false,
             allowed: Arc::from(DEFAULT_ALLOWED.as_slice()),
             exempt_methods: Arc::new(BTreeSet::new()),
         }
-    }
-
-    /// Refuse calls without `x-flare-ctx` (UNAUTHENTICATED; UNAVAILABLE when no
-    /// verifier is configured).
-    pub fn require_signed(mut self, require: bool) -> Self {
-        self.require_signed = require;
-        self
     }
 
     /// Replace the accepted actor types (PERMISSION_DENIED for the others).
@@ -94,14 +74,10 @@ impl SignedFirstContextLayer {
     }
 
     /// Full gRPC path (`/package.Service/Method`) authenticated by its handler
-    /// instead; it keeps the legacy metadata context and is not checked here.
+    /// instead; it keeps the metadata context and is not checked here.
     pub fn exempt_method(mut self, path: impl Into<String>) -> Self {
         Arc::make_mut(&mut self.exempt_methods).insert(path.into());
         self
-    }
-
-    pub fn requires_signed(&self) -> bool {
-        self.require_signed
     }
 
     pub fn layer<S>(&self, service: S) -> <Self as Layer<S>>::Service
@@ -112,11 +88,11 @@ impl SignedFirstContextLayer {
     }
 }
 
-impl<S> Layer<S> for SignedFirstContextLayer {
-    type Service = SignedFirstContextService<S>;
+impl<S> Layer<S> for SignedIdentityLayer {
+    type Service = SignedIdentityService<S>;
 
     fn layer(&self, service: S) -> Self::Service {
-        SignedFirstContextService {
+        SignedIdentityService {
             inner: service,
             policy: self.clone(),
         }
@@ -124,19 +100,19 @@ impl<S> Layer<S> for SignedFirstContextLayer {
 }
 
 #[derive(Clone)]
-pub struct SignedFirstContextService<S> {
+pub struct SignedIdentityService<S> {
     inner: S,
-    policy: SignedFirstContextLayer,
+    policy: SignedIdentityLayer,
 }
 
-impl<S> tonic::server::NamedService for SignedFirstContextService<S>
+impl<S> tonic::server::NamedService for SignedIdentityService<S>
 where
     S: tonic::server::NamedService,
 {
     const NAME: &'static str = S::NAME;
 }
 
-impl<S> Service<HttpRequest<Body>> for SignedFirstContextService<S>
+impl<S> Service<HttpRequest<Body>> for SignedIdentityService<S>
 where
     S: Service<HttpRequest<Body>, Response = HttpResponse<Body>, Error = Infallible>
         + Clone
@@ -160,15 +136,14 @@ where
 
         Box::pin(async move {
             if policy.exempt_methods.contains(req.uri().path()) {
-                insert_legacy_context(&mut req);
+                insert_metadata_context(&mut req);
                 return inner.call(req).await;
             }
             match admit(&policy, req.headers()) {
-                Ok(Some(ctx)) => {
+                Ok(ctx) => {
                     strip_bare_identity(req.headers_mut());
                     req.extensions_mut().insert(ctx);
                 }
-                Ok(None) => insert_legacy_context(&mut req),
                 Err(status) => return Ok(status.into_http()),
             }
             inner.call(req).await
@@ -176,19 +151,10 @@ where
     }
 }
 
-/// `Ok(Some)` for a verified call, `Ok(None)` for an admitted legacy call.
-fn admit(policy: &SignedFirstContextLayer, headers: &HeaderMap) -> Result<Option<Ctx>, Status> {
-    let Some(verifier) = policy.verifier.as_ref() else {
-        if policy.require_signed {
-            return Err(Status::unavailable(
-                "signed context verifier not configured",
-            ));
-        }
-        return Ok(None);
-    };
+fn admit(policy: &SignedIdentityLayer, headers: &HeaderMap) -> Result<Ctx, Status> {
+    let verifier = &policy.verifier;
     let mut supplied = headers.get_all(SIGNED_CONTEXT_HEADER).iter();
     let token = match (supplied.next(), supplied.next()) {
-        (None, _) if !policy.require_signed => return Ok(None),
         (None, _) => return Err(Status::unauthenticated("signed context required")),
         (Some(_), Some(_)) => return Err(Status::unauthenticated("duplicate signed context")),
         (Some(token), None) => token,
@@ -216,7 +182,7 @@ fn admit(policy: &SignedFirstContextLayer, headers: &HeaderMap) -> Result<Option
             "unsigned identity metadata conflicts with the signed context",
         ));
     }
-    Ok(Some(ctx))
+    Ok(ctx)
 }
 
 fn signed_actor_type(actor_type: SignedActorType) -> ActorType {
@@ -304,9 +270,9 @@ fn strip_bare_identity(headers: &mut HeaderMap) {
     }
 }
 
-/// The context `ContextLayer::allow_missing` produced: one an outer layer
-/// already set, else the metadata decoding.
-fn insert_legacy_context(req: &mut HttpRequest<Body>) {
+/// For exempt methods: the context an outer layer already set, else the
+/// metadata decoding.
+fn insert_metadata_context(req: &mut HttpRequest<Body>) {
     if req.extensions().get::<Ctx>().is_some() {
         return;
     }
@@ -374,7 +340,7 @@ mod tests {
     }
 
     fn call(
-        layer: &SignedFirstContextLayer,
+        layer: &SignedIdentityLayer,
         path: &str,
         headers: &[(&str, &str)],
     ) -> (Option<String>, Option<(Ctx, bool)>) {
@@ -400,7 +366,7 @@ mod tests {
     fn signed_identity_wins_and_bare_identity_is_stripped() {
         let (signer, verifier) = keys(61);
         let token = sign(&signer, SignedActorType::User, "alice");
-        let layer = SignedFirstContextLayer::new(Some(verifier)).require_signed(true);
+        let layer = SignedIdentityLayer::new(verifier);
         // Agreeing bare metadata (what a forwarding caller encodes) is accepted.
         let (status, seen) = call(
             &layer,
@@ -437,7 +403,7 @@ mod tests {
         let (signer, verifier) = keys(62);
         let user = sign(&signer, SignedActorType::User, "alice");
         let service = sign(&signer, SignedActorType::Service, "flare-orchestrator");
-        let layer = SignedFirstContextLayer::new(Some(verifier));
+        let layer = SignedIdentityLayer::new(verifier);
         for (token, name, value) in [
             (&user, "x-tenant-id", "tenant-b"),
             (&user, "x-user-id", "bob"),
@@ -476,19 +442,10 @@ mod tests {
     }
 
     #[test]
-    fn unsigned_calls_are_refused_only_when_required() {
+    fn unsigned_and_invalid_calls_are_refused() {
         let (signer, verifier) = keys(63);
-        let legacy = [("x-tenant-id", "tenant-b"), ("x-user-id", "bob")];
-
-        let optional = SignedFirstContextLayer::new(Some(verifier.clone()));
-        let (status, seen) = call(&optional, READ, &legacy);
-        assert_eq!(status, None);
-        let (ctx, _) = seen.unwrap();
-        assert_eq!(ctx.user_id(), Some("bob"));
-        assert!(ctx.get_data::<VerifiedContext>().is_none());
-
-        let required = optional.clone().require_signed(true);
-        let (status, seen) = call(&required, READ, &legacy);
+        let layer = SignedIdentityLayer::new(verifier);
+        let (status, seen) = call(&layer, READ, &[("x-tenant-id", "tenant-b"), ("x-user-id", "bob")]);
         assert_eq!(status.as_deref(), Some("16"));
         assert!(seen.is_none());
 
@@ -497,59 +454,31 @@ mod tests {
         let foreign = sign(&other_signer, SignedActorType::User, "alice");
         let good = sign(&signer, SignedActorType::User, "alice");
         let guest = sign(&signer, SignedActorType::Guest, "anonymous");
-        for layer in [&optional, &required] {
-            for headers in [
-                vec![(SIGNED_CONTEXT_HEADER, "forged")],
-                vec![(SIGNED_CONTEXT_HEADER, foreign.as_str())],
-                vec![
-                    (SIGNED_CONTEXT_HEADER, good.as_str()),
-                    (SIGNED_CONTEXT_HEADER, good.as_str()),
-                ],
-            ] {
-                let (status, seen) = call(layer, READ, &headers);
-                assert_eq!(status.as_deref(), Some("16"));
-                assert!(seen.is_none());
-            }
-            let (status, seen) = call(layer, READ, &[(SIGNED_CONTEXT_HEADER, &guest)]);
-            assert_eq!(status.as_deref(), Some("7"));
+        for headers in [
+            vec![(SIGNED_CONTEXT_HEADER, "forged")],
+            vec![(SIGNED_CONTEXT_HEADER, foreign.as_str())],
+            vec![
+                (SIGNED_CONTEXT_HEADER, good.as_str()),
+                (SIGNED_CONTEXT_HEADER, good.as_str()),
+            ],
+        ] {
+            let (status, seen) = call(&layer, READ, &headers);
+            assert_eq!(status.as_deref(), Some("16"));
             assert!(seen.is_none());
         }
-    }
-
-    #[test]
-    fn without_a_verifier_required_calls_fail_closed_and_optional_ones_stay_legacy() {
-        let (signer, _) = keys(65);
-        let token = sign(&signer, SignedActorType::User, "alice");
-        let required = SignedFirstContextLayer::new(None).require_signed(true);
-        for headers in [vec![(SIGNED_CONTEXT_HEADER, token.as_str())], vec![]] {
-            let (status, seen) = call(&required, READ, &headers);
-            assert_eq!(status.as_deref(), Some("14"));
-            assert!(seen.is_none());
-        }
-        // Not required: the token cannot be checked, so it confers nothing and the
-        // bare metadata decides, exactly as without this layer.
-        let optional = SignedFirstContextLayer::new(None);
-        let (status, seen) = call(
-            &optional,
-            READ,
-            &[(SIGNED_CONTEXT_HEADER, &token), ("x-tenant-id", "tenant-a")],
-        );
-        assert_eq!(status, None);
-        let (ctx, _) = seen.unwrap();
-        assert_eq!(ctx.tenant_id(), Some("tenant-a"));
-        assert_eq!(ctx.user_id(), None);
-        assert!(ctx.get_data::<VerifiedContext>().is_none());
+        let (status, seen) = call(&layer, READ, &[(SIGNED_CONTEXT_HEADER, &guest)]);
+        assert_eq!(status.as_deref(), Some("7"));
+        assert!(seen.is_none());
     }
 
     #[test]
     fn exempt_methods_and_actor_allow_list() {
         let (signer, verifier) = keys(66);
         let admin = "/flare.test.Reads/AdminSearch";
-        let layer = SignedFirstContextLayer::new(Some(verifier))
-            .require_signed(true)
+        let layer = SignedIdentityLayer::new(verifier)
             .exempt_method(admin)
             .allow_actor_types([SignedActorType::User]);
-        // The exempt method keeps its legacy context and is not asked for a token.
+        // The exempt method keeps its metadata context and is not asked for a token.
         let (status, seen) = call(&layer, admin, &[("x-tenant-id", "tenant-a")]);
         assert_eq!(status, None);
         assert_eq!(seen.unwrap().0.tenant_id(), Some("tenant-a"));

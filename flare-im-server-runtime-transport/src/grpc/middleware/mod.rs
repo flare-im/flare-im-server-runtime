@@ -17,7 +17,7 @@ pub mod context;
 pub mod rate_limit;
 pub mod retry;
 pub mod signed_context;
-pub mod signed_first_context;
+pub mod signed_identity;
 pub mod timeout;
 
 pub use context::{
@@ -31,5 +31,5 @@ pub use signed_context::{
     SIGNED_CONTEXT_HEADER, SignedContextLayer, SignedContextService, VerifiedContext,
     require_staff_permission, require_staff_permission_any, staff_claims,
 };
-pub use signed_first_context::{SignedFirstContextLayer, SignedFirstContextService};
+pub use signed_identity::{SignedIdentityLayer, SignedIdentityService};
 pub use timeout::TimeoutLayer;

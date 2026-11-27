@@ -12,6 +12,8 @@
 
 下列改动与 1.1.0 的公开 API 或 Redis 存储格式不兼容，升级时须同步调整调用方。
 
+- `SignedFirstContextLayer` 改名 `SignedIdentityLayer`（`SignedFirstContextService` 同改），一律要求签名：
+  `new` 直接收 `SignedContextVerifier`，删掉 `require_signed`、`requires_signed` 与「未签名沿用元数据」的分支。
 - 共享运行时不再自己读 `FLARE_CORE_*`：调优与密钥变量的前缀由调用方以 `config::EnvPrefix`
   传入（Core 传 `FLARE_CORE`，IM 传 `FLARE_IM`）。`DiscoveryConfig` 增加 `env` 字段；
   `DiscoveryFactory::create_with_defaults` / `register_and_discover`、`ops::RuntimeProbe::from_env`、
