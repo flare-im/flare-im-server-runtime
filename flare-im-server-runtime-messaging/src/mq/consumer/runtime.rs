@@ -764,29 +764,9 @@ impl ConsumerRuntime {
         }
 
         let keep_failure_message = retry_publisher.is_some() || dead_letter_publisher.is_some();
-        let mut dispatch_messages = Vec::with_capacity(messages.len());
-        let mut ack_handles = Vec::with_capacity(messages.len());
-        for message in messages {
-            if Self::is_duplicate(&message, idempotency_store.as_ref()).await? {
-                tracing::trace!(
-                    message_id = %message.context.message_id,
-                    "Duplicate message in batch, acknowledging without dispatch"
-                );
-                if let Some(ack) = message.ack_handle.as_ref() {
-                    ack.ack().await?;
-                }
-                continue;
-            }
-
-            ack_handles.push((
-                message.context.message_id.clone(),
-                Self::idempotency_key(&message),
-                message.context.retry_count,
-                message.ack_handle.clone(),
-                keep_failure_message.then(|| message.clone()),
-            ));
-            dispatch_messages.push(message);
-        }
+        let (dispatch_messages, ack_handles) =
+            Self::drop_batch_duplicates(messages, keep_failure_message, idempotency_store.as_ref())
+                .await?;
 
         if dispatch_messages.is_empty() {
             return Ok(());
@@ -830,47 +810,17 @@ impl ConsumerRuntime {
         }
 
         let mut first_error = None;
-        for ((message_id, idempotency_key, retry_count, ack_handle, failure_message), result) in
-            ack_handles.iter().zip(results)
-        {
-            let ack_result = match result {
-                MessageResult::Ack => {
-                    Self::record_consumed(idempotency_key, idempotency_store.as_ref()).await?;
-                    if let Some(ack) = ack_handle.as_ref() {
-                        ack.ack().await
-                    } else {
-                        Ok(())
-                    }
-                }
-                MessageResult::Nack => {
-                    tracing::warn!(message_id = %message_id, "Message nacked in batch");
-                    let action = retry_policy.action_for_nack(*retry_count);
-                    Self::apply_failure_action(
-                        failure_message.as_ref(),
-                        ack_handle.as_ref(),
-                        &retry_publisher,
-                        &dead_letter_publisher,
-                        &retry_policy,
-                        action,
-                        FailureContext::new("handler_nack", None::<String>, *retry_count),
-                    )
-                    .await
-                }
-                MessageResult::DeadLetter => {
-                    tracing::error!(message_id = %message_id, "Message sent to DLQ in batch");
-                    let action = retry_policy.action_for_dead_letter();
-                    Self::apply_failure_action(
-                        failure_message.as_ref(),
-                        ack_handle.as_ref(),
-                        &retry_publisher,
-                        &dead_letter_publisher,
-                        &retry_policy,
-                        action,
-                        FailureContext::new("handler_dead_letter", None::<String>, *retry_count),
-                    )
-                    .await
-                }
-            };
+        for (handle, result) in ack_handles.iter().zip(results) {
+            let ack_result = Self::settle_batch_result(
+                handle,
+                result,
+                &retry_policy,
+                &retry_publisher,
+                &dead_letter_publisher,
+                idempotency_store.as_ref(),
+            )
+            .await;
+            let message_id = &handle.0;
 
             if let Err(err) = ack_result {
                 tracing::warn!(
@@ -890,6 +840,88 @@ impl ConsumerRuntime {
 
         tracing::trace!(batch_size = ack_handles.len(), "Message batch acknowledged");
         Ok(())
+    }
+
+    /// 去掉批里已经消费过的消息（直接确认），其余返回待分发的消息和各自的确认句柄。
+    async fn drop_batch_duplicates(
+        messages: Vec<Message>,
+        keep_failure_message: bool,
+        idempotency_store: Option<&Arc<dyn IdempotencyStore>>,
+    ) -> Result<(Vec<Message>, Vec<BatchAckHandle>), ConsumerError> {
+        let mut dispatch_messages = Vec::with_capacity(messages.len());
+        let mut ack_handles = Vec::with_capacity(messages.len());
+        for message in messages {
+            if Self::is_duplicate(&message, idempotency_store).await? {
+                tracing::trace!(
+                    message_id = %message.context.message_id,
+                    "Duplicate message in batch, acknowledging without dispatch"
+                );
+                if let Some(ack) = message.ack_handle.as_ref() {
+                    ack.ack().await?;
+                }
+                continue;
+            }
+
+            ack_handles.push((
+                message.context.message_id.clone(),
+                Self::idempotency_key(&message),
+                message.context.retry_count,
+                message.ack_handle.clone(),
+                keep_failure_message.then(|| message.clone()),
+            ));
+            dispatch_messages.push(message);
+        }
+        Ok((dispatch_messages, ack_handles))
+    }
+
+    /// 按处理结果给批里的一条消息做确认、重试或进死信。
+    async fn settle_batch_result(
+        handle: &BatchAckHandle,
+        result: MessageResult,
+        retry_policy: &RetryPolicy,
+        retry_publisher: &Option<Arc<dyn RetryPublisher>>,
+        dead_letter_publisher: &Option<Arc<dyn DeadLetterPublisher>>,
+        idempotency_store: Option<&Arc<dyn IdempotencyStore>>,
+    ) -> Result<(), ConsumerError> {
+        let (message_id, idempotency_key, retry_count, ack_handle, failure_message) = handle;
+        match result {
+            MessageResult::Ack => {
+                Self::record_consumed(idempotency_key, idempotency_store).await?;
+                if let Some(ack) = ack_handle.as_ref() {
+                    ack.ack().await
+                } else {
+                    Ok(())
+                }
+            }
+            MessageResult::Nack => {
+                tracing::warn!(message_id = %message_id, "Message nacked in batch");
+                let action = retry_policy.action_for_nack(*retry_count);
+                Self::apply_failure_action(
+                    failure_message.as_ref(),
+                    ack_handle.as_ref(),
+                    &retry_publisher,
+                    &dead_letter_publisher,
+                    &retry_policy,
+                    action,
+                    FailureContext::new("handler_nack", None::<String>, *retry_count),
+                )
+                .await
+            }
+            MessageResult::DeadLetter => {
+                tracing::error!(message_id = %message_id, "Message sent to DLQ in batch");
+                let action = retry_policy.action_for_dead_letter();
+                Self::apply_failure_action(
+                    failure_message.as_ref(),
+                    ack_handle.as_ref(),
+                    &retry_publisher,
+                    &dead_letter_publisher,
+                    &retry_policy,
+                    action,
+                    FailureContext::new("handler_dead_letter", None::<String>, *retry_count),
+                )
+                .await
+            }
+        }
     }
 
     async fn apply_error_to_all(
