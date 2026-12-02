@@ -8,9 +8,6 @@ pub mod metadata_context;
 // ===== 客户端 =====
 pub mod client;
 
-// ===== 服务端 =====
-pub mod server;
-
 // ===== 拦截器 =====
 pub mod interceptor;
 
@@ -19,9 +16,6 @@ pub mod middleware;
 
 // ===== 健康检查 =====
 pub mod health;
-
-// ===== 重试策略 =====
-pub mod retry;
 
 // ===== 重试策略实现 =====
 pub mod exponential;

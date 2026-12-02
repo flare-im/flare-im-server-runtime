@@ -18,10 +18,6 @@ default = []
 # gRPC 支持 (可选)
 grpc = ["dep:tonic", "dep:prost"]
 
-# gRPC 拦截器 / 中间件
-grpc-interceptor = ["grpc"]
-grpc-middleware = ["grpc"]
-
 # HTTP 支持 (可选)
 http = ["dep:axum", "dep:tower-http"]
 
