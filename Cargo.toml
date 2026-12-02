@@ -5,6 +5,7 @@ members = [
     "flare-im-server-runtime-infra",
     "flare-im-server-runtime-messaging",
     "flare-im-server-runtime-lifecycle",
+    "flare-im-server-runtime-config",
 ]
 resolver = "2"
 
@@ -90,6 +91,7 @@ flare-im-server-runtime-transport = { version = "1.1.1", path = "flare-im-server
 flare-im-server-runtime-infra = { version = "1.1.1", path = "flare-im-server-runtime-infra" }
 flare-im-server-runtime-messaging = { version = "1.1.1", path = "flare-im-server-runtime-messaging" }
 flare-im-server-runtime-lifecycle = { version = "1.1.1", path = "flare-im-server-runtime-lifecycle" }
+flare-im-server-runtime-config = { version = "1.1.1", path = "flare-im-server-runtime-config" }
 
 # ===== Proto =====
 flare-proto = { version = "2.2.0", path = "../flare-im-protocol-grpc/crates/flare-proto" }

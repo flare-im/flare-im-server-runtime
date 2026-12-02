@@ -1,0 +1,15 @@
+[package]
+name = "flare-im-server-runtime-config"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Typed, layered configuration loading for Flare server processes: files, environment overrides, secret references and startup validation."
+repository.workspace = true
+
+[dependencies]
+figment = { version = "0.10", default-features = false, features = ["toml", "parse-value"] }
+serde = { workspace = true, features = ["derive"] }
+url = { version = "2.5", features = ["serde"] }
+zeroize = "1.8"
