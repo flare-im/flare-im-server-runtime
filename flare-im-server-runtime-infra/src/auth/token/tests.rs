@@ -135,10 +135,9 @@ fn staff_identity_carries_its_grant_and_may_be_platform_scoped() {
     assert_eq!(claims.org_id, None);
     assert_eq!(claims.permission.as_deref(), Some("im:tenants"));
     assert_eq!(claims.perm_version, Some(9));
-    let organization =
-        SignedContextIdentity::new(SignedActorType::Staff, "202", "0", "request-2")
-            .with_staff_grant(Some("1000000000000000001".to_owned()), None, 0)
-            .with_credential_id("pat:17");
+    let organization = SignedContextIdentity::new(SignedActorType::Staff, "202", "0", "request-2")
+        .with_staff_grant(Some("1000000000000000001".to_owned()), None, 0)
+        .with_credential_id("pat:17");
     let claims = verifier
         .verify(&signer.sign(&organization).unwrap())
         .unwrap();
@@ -435,8 +434,8 @@ fn a_staff_reason_is_signed_bounded_and_staff_only() {
 #[test]
 fn trace_id_roundtrips_and_is_bounded() {
     let (signer, verifier) = signed_context_services();
-    let identity = SignedContextIdentity::new(SignedActorType::User, "u", "t", "r")
-        .with_trace_id("trace-1");
+    let identity =
+        SignedContextIdentity::new(SignedActorType::User, "u", "t", "r").with_trace_id("trace-1");
     let claims = verifier.verify(&signer.sign(&identity).unwrap()).unwrap();
     assert_eq!(claims.trace_id.as_deref(), Some("trace-1"));
     let without = verifier
@@ -520,8 +519,7 @@ fn signed_context_session_is_optional_bounded_and_user_only() {
     ] {
         assert!(signer.sign(&user.clone().with_session_id(invalid)).is_err());
     }
-    let service =
-        SignedContextIdentity::new(SignedActorType::Service, "worker", "tenant-a", "req");
+    let service = SignedContextIdentity::new(SignedActorType::Service, "worker", "tenant-a", "req");
     assert!(signer.sign(&service.with_session_id("session-a")).is_err());
     let forged = changed_signed_context(&signer, |claims| {
         claims["actor_type"] = "service".into();
@@ -533,12 +531,8 @@ fn signed_context_session_is_optional_bounded_and_user_only() {
 #[test]
 fn signed_context_rejects_invalid_identity_before_issuing() {
     let (signer, _) = signed_context_services();
-    let base = SignedContextIdentity::new(
-        SignedActorType::Guest,
-        "anonymous",
-        "tenant-1",
-        "request-1",
-    );
+    let base =
+        SignedContextIdentity::new(SignedActorType::Guest, "anonymous", "tenant-1", "request-1");
     assert!(signer.sign(&base).is_ok());
     assert!(
         signer
@@ -553,10 +547,7 @@ fn signed_context_rejects_invalid_identity_before_issuing() {
     assert!(signer.sign(&bad_request).is_err());
 }
 
-fn custom_ed_token(
-    service: &TokenService,
-    update: impl FnOnce(&mut serde_json::Value),
-) -> String {
+fn custom_ed_token(service: &TokenService, update: impl FnOnce(&mut serde_json::Value)) -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -668,8 +659,7 @@ fn ed25519_rejects_payload_tampering_and_hmac_confusion() {
         .generate_with_ed25519("employee", None, "control", "flare-internal")
         .unwrap();
     let mut parts: Vec<String> = token.split('.').map(str::to_owned).collect();
-    parts[1] =
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"sub":"attacker"}"#);
+    parts[1] = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"sub":"attacker"}"#);
     assert!(
         verifier
             .validate_ed25519_with_use(&parts.join("."), "control", "flare-internal")
@@ -721,9 +711,7 @@ fn ed25519_accepts_base64_key_documents_and_rejects_malformed_keys() {
         assert!(TokenService::from_ed25519_private_key(material, "test", 60).is_err());
         assert!(TokenService::from_ed25519_public_key(material, "test").is_err());
     }
-    assert!(
-        hmac_verifier_factory(&Algorithm::EdDSA, &DecodingKey::from_ed_der(&[0; 4])).is_err()
-    );
+    assert!(hmac_verifier_factory(&Algorithm::EdDSA, &DecodingKey::from_ed_der(&[0; 4])).is_err());
 }
 
 #[test]
