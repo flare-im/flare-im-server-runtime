@@ -128,16 +128,14 @@ fn staff_identity_carries_its_grant_and_may_be_platform_scoped() {
     let claims = verifier.verify(&signer.sign(&platform).unwrap()).unwrap();
     assert_eq!(claims.actor_type, SignedActorType::Staff);
     assert_eq!(claims.app_id, "");
-    assert_eq!(claims.org_id, None);
+    assert_eq!(claims.tenant_id, None);
     assert_eq!(claims.permission.as_deref(), Some("im:apps"));
     assert_eq!(claims.perm_version, Some(9));
-    let organization = SignedContextIdentity::new(SignedActorType::Staff, "202", "0", "request-2")
+    let tenant = SignedContextIdentity::new(SignedActorType::Staff, "202", "0", "request-2")
         .with_staff_grant(Some("1000000000000000001".to_owned()), None, 0)
         .with_credential_id("pat:17");
-    let claims = verifier
-        .verify(&signer.sign(&organization).unwrap())
-        .unwrap();
-    assert_eq!(claims.org_id.as_deref(), Some("1000000000000000001"));
+    let claims = verifier.verify(&signer.sign(&tenant).unwrap()).unwrap();
+    assert_eq!(claims.tenant_id.as_deref(), Some("1000000000000000001"));
     assert_eq!(claims.permission, None);
     assert_eq!(claims.credential_id.as_deref(), Some("pat:17"));
 }
@@ -180,7 +178,7 @@ fn only_staff_may_omit_the_app_or_carry_a_grant() {
     assert!(
         signer
             .sign(&SignedContextIdentity {
-                org_id: Some(String::new()),
+                tenant_id: Some(String::new()),
                 ..staff
             })
             .is_err()
@@ -192,12 +190,12 @@ fn tokens_without_grant_fields_still_verify() {
     let (signer, verifier) = signed_context_services();
     let token = changed_signed_context(&signer, |claims| {
         let object = claims.as_object_mut().unwrap();
-        object.remove("org_id");
+        object.remove("tenant_id");
         object.remove("permission");
         object.remove("perm_version");
     });
     let claims = verifier.verify(&token).unwrap();
-    assert_eq!(claims.org_id, None);
+    assert_eq!(claims.tenant_id, None);
     assert_eq!(claims.permission, None);
     assert_eq!(claims.perm_version, None);
     let token = changed_signed_context(&signer, |claims| {

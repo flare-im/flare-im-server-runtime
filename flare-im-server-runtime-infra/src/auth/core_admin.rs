@@ -86,7 +86,7 @@ pub struct CoreAdminRoute {
     /// Mutates state: the partition requires an audit reason and a correlation key, and the
     /// effect is audited.
     pub write: bool,
-    /// Only platform staff (no organization) may call it.
+    /// Only platform staff (no tenant) may call it.
     pub platform_only: bool,
 }
 

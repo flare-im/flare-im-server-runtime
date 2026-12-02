@@ -261,7 +261,7 @@ pub enum SignedActorType {
     Guest,
     /// Staff signed by the gateway admin partition after it verified a staff session or a
     /// personal access token. `app_id` is the application being administered, or empty for
-    /// platform-scoped work; `org_id`, `permission` and `perm_version` describe the grant.
+    /// platform-scoped work; `tenant_id`, `permission` and `perm_version` describe the grant.
     Staff,
 }
 
@@ -275,10 +275,10 @@ pub struct SignedContextIdentity {
     pub roles: Vec<String>,
     pub credential_id: Option<String>,
     pub request_id: String,
-    /// Staff only: the organization the staff member belongs to; None for platform staff.
-    pub org_id: Option<String>,
-    /// Staff only: an explicitly authorized organization management target. Membership is not authority.
-    pub organization_scope: Option<String>,
+    /// Staff only: the tenant the staff member belongs to; None for platform staff.
+    pub tenant_id: Option<String>,
+    /// Staff only: an explicitly authorized tenant management target. Membership is not authority.
+    pub tenant_scope: Option<String>,
     /// Staff only: the permission code the admin partition matched for this request.
     pub permission: Option<String>,
     /// Staff only: the role bundle version the session was authorized against.
@@ -308,8 +308,8 @@ impl SignedContextIdentity {
             roles: Vec::new(),
             credential_id: None,
             request_id: request_id.into(),
-            org_id: None,
-            organization_scope: None,
+            tenant_id: None,
+            tenant_scope: None,
             permission: None,
             perm_version: None,
             trace_id: None,
@@ -334,11 +334,11 @@ impl SignedContextIdentity {
     /// matched it; the receiver still compares it with the operation it serves.
     pub fn with_staff_grant(
         mut self,
-        org_id: Option<String>,
+        tenant_id: Option<String>,
         permission: Option<String>,
         perm_version: u64,
     ) -> Self {
-        self.org_id = org_id;
+        self.tenant_id = tenant_id;
         self.permission = permission;
         self.perm_version = Some(perm_version);
         self
@@ -350,8 +350,8 @@ impl SignedContextIdentity {
         self
     }
 
-    pub fn with_organization_scope(mut self, organization: impl Into<String>) -> Self {
-        self.organization_scope = Some(organization.into());
+    pub fn with_tenant_scope(mut self, tenant: impl Into<String>) -> Self {
+        self.tenant_scope = Some(tenant.into());
         self
     }
 
@@ -377,9 +377,9 @@ impl SignedContextIdentity {
         // Platform-scoped staff work has no application: only Staff may carry an empty app.
         let app_ok = valid(&self.app_id, 256) || (staff && self.app_id.is_empty());
         let grant_ok = if staff {
-            self.org_id.as_deref().is_none_or(|id| valid(id, 256))
-                && self.organization_scope.as_deref().is_none_or(|id| {
-                    valid(id, 128) && self.org_id.as_deref().is_none_or(|member| member == id)
+            self.tenant_id.as_deref().is_none_or(|id| valid(id, 256))
+                && self.tenant_scope.as_deref().is_none_or(|id| {
+                    valid(id, 128) && self.tenant_id.as_deref().is_none_or(|member| member == id)
                 })
                 && self
                     .permission
@@ -390,8 +390,8 @@ impl SignedContextIdentity {
                     .as_deref()
                     .is_none_or(|reason| super::stated_reason::stated_reason(reason) == Ok(reason))
         } else {
-            self.org_id.is_none()
-                && self.organization_scope.is_none()
+            self.tenant_id.is_none()
+                && self.tenant_scope.is_none()
                 && self.permission.is_none()
                 && self.perm_version.is_none()
                 && self.reason.is_none()
@@ -440,9 +440,9 @@ pub struct SignedContextClaims {
     pub request_id: String,
     /// Staff grant (v4 R1-3); absent on every other actor type and on older tokens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub org_id: Option<String>,
+    pub tenant_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub organization_scope: Option<String>,
+    pub tenant_scope: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -471,8 +471,8 @@ impl SignedContextClaims {
             roles: self.roles.clone(),
             credential_id: self.credential_id.clone(),
             request_id: self.request_id.clone(),
-            org_id: self.org_id.clone(),
-            organization_scope: self.organization_scope.clone(),
+            tenant_id: self.tenant_id.clone(),
+            tenant_scope: self.tenant_scope.clone(),
             permission: self.permission.clone(),
             perm_version: self.perm_version,
             trace_id: self.trace_id.clone(),
@@ -582,8 +582,8 @@ impl SignedContextSigner {
             roles: identity.roles.clone(),
             credential_id: identity.credential_id.clone(),
             request_id: identity.request_id.clone(),
-            org_id: identity.org_id.clone(),
-            organization_scope: identity.organization_scope.clone(),
+            tenant_id: identity.tenant_id.clone(),
+            tenant_scope: identity.tenant_scope.clone(),
             permission: identity.permission.clone(),
             perm_version: identity.perm_version,
             trace_id: identity.trace_id.clone(),

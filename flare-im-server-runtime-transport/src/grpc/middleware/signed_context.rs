@@ -222,8 +222,8 @@ fn signed_context(claims: &SignedContextClaims, token: &str) -> Ctx {
     }
     // Staff grant attributes mirror the signed claims for handlers that only read the actor;
     // authorization decisions still read `VerifiedContext::claims`.
-    if let Some(org_id) = &claims.org_id {
-        actor = actor.with_attribute("org_id", org_id);
+    if let Some(tenant_id) = &claims.tenant_id {
+        actor = actor.with_attribute("tenant_id", tenant_id);
     }
     if let Some(permission) = &claims.permission {
         actor = actor.with_attribute("permission", permission);

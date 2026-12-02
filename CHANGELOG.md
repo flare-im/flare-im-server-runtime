@@ -22,6 +22,8 @@
   `core:tenant:*` 改为 `core:app:*`，`PLATFORM_SCOPE_TENANT` 改为 `PLATFORM_SCOPE_APP`。
   `AuthenticatedPrincipal` 与鉴权 hook 响应只留一个 `app_id` / `appId`；`AppCredential` 去掉 `tenant_id`，
   凭据格式改为 `app_id:secret`。
+- 后台组织统一改称租户：员工上下文声明 `org_id` 改为 `tenant_id`，`organization_scope` 改为
+  `tenant_scope`（`SignedContextIdentity::with_tenant_scope`），验证后 actor 属性 `org_id` 改为 `tenant_id`。
 - `SignedFirstContextLayer` 改名 `SignedIdentityLayer`（`SignedFirstContextService` 同改），一律要求签名：
   `new` 直接收 `SignedContextVerifier`，删掉 `require_signed`、`requires_signed` 与「未签名沿用元数据」的分支。
 - 共享运行时不再自己读 `FLARE_CORE_*`：调优与密钥变量的前缀由调用方以 `config::EnvPrefix`
