@@ -48,7 +48,7 @@ cd flare-im-server-runtime && cargo check
 运行时、传输、消息、鉴权、上下文传播、服务发现、遥测以及错误处理等构建块，打包成
 一组小而可组合的 crate。
 
-本包与业务无关：它不承载 IM 产品规则、收件箱同步策略、内容审核或租户专属的工作流。
+本包与业务无关：它不承载 IM 产品规则、收件箱同步策略、内容审核或应用专属的工作流。
 这些应归属于应用服务和更上层的领域 crate。
 
 API 文档：[docs.rs/flare-im-server-runtime](https://docs.rs/flare-im-server-runtime)
@@ -144,9 +144,9 @@ async fn main() -> anyhow::Result<()> {
 ```rust
 use flare_im_server_runtime::{Context, ErrorBuilder, ErrorCode, Result};
 
-fn require_tenant(ctx: &Context) -> Result<&str> {
-    ctx.tenant_id().ok_or_else(|| {
-        ErrorBuilder::new(ErrorCode::ConfigurationError, "tenant is required").build_error()
+fn require_app(ctx: &Context) -> Result<&str> {
+    ctx.app_id().ok_or_else(|| {
+        ErrorBuilder::new(ErrorCode::ConfigurationError, "app is required").build_error()
     })
 }
 ```

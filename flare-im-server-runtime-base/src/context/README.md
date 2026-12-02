@@ -32,8 +32,8 @@
 - ✓ 子 Context 取消不影响父 Context
 
 ### 6. 上下文兼容
-- ✓ 兼容 `TenantContext`、`RequestContext`、`TraceContext`、`ActorContext`、`DeviceContext`、`AuditContext`
-- ✓ 支持从现有中间件（`RequestContextLayer`、`TenantLayer`）自动提取
+- ✓ 兼容 `AppContext`、`RequestContext`、`TraceContext`、`ActorContext`、`DeviceContext`、`AuditContext`
+- ✓ 支持从现有中间件（`RequestContextLayer`、`AppLayer`）自动提取
 - ✓ 支持自动构建 gRPC 请求 metadata
 
 ## 核心 API
@@ -41,7 +41,7 @@
 ### Context 创建
 
 ```rust
-use flare_im_server_runtime::context::{Context, TenantContext, RequestContext};
+use flare_im_server_runtime::context::{Context, AppContext, RequestContext};
 use std::time::Duration;
 
 // 创建根 Context
@@ -54,11 +54,11 @@ let ctx = Context::with_request_id("req-123");
 let ctx = Context::with_request_id("req-123")
     .with_trace_id("trace-456")
     .with_user_id("user-789")
-    .with_tenant_id("tenant-abc");
+    .with_app_id("app-abc");
 
 // 设置上下文对象
 let ctx = Context::with_request_id("req-123")
-    .with_tenant(TenantContext::new("tenant-456"))
+    .with_app(AppContext::new("app-456"))
     .with_request(RequestContext::new("req-123"));
 ```
 
@@ -126,7 +126,7 @@ async fn process_request(ctx: &Context) -> Result<String> {
     let pool: Option<&Arc<PgPool>> = ctx.get_data();
 
     // 获取上下文
-    let tenant = ctx.tenant();
+    let app = ctx.app();
     let request = ctx.request();
 
     // 在 select! 中使用
@@ -145,12 +145,12 @@ async fn process_request(ctx: &Context) -> Result<String> {
 
 ```rust
 use flare_im_server_runtime::client::{set_context_metadata, request_with_context};
-use flare_im_server_runtime::context::{Context, TenantContext, RequestContext};
+use flare_im_server_runtime::context::{Context, AppContext, RequestContext};
 use tonic::Request;
 
 // 方式 1: 手动设置
 let ctx = Context::with_request_id("req-123")
-    .with_tenant(TenantContext::new("tenant-456"))
+    .with_app(AppContext::new("app-456"))
     .with_request(RequestContext::new("req-123"));
 
 let mut request = Request::new(my_payload);
@@ -168,9 +168,9 @@ use flare_im_server_runtime::context::Context;
 use tonic::{Request, Response, Status};
 
 // 1. 在 bootstrap 中应用中间件
-// ContextLayer 会自动从 RequestContext 和 TenantContext 中间件提取信息
+// ContextLayer 会自动从 RequestContext 和 AppContext 中间件提取信息
 Server::builder()
-    .layer(TenantLayer::new().allow_missing())
+    .layer(AppLayer::new().allow_missing())
     .layer(RequestContextLayer::new().allow_missing())
     .layer(ContextLayer::new().allow_missing()) // 放在最后，可以提取前面的中间件信息
     .add_service(MyServiceServer::new(handler))
@@ -190,7 +190,7 @@ async fn my_handler(
     }
 
     // 获取上下文
-    let tenant = ctx.tenant();
+    let app = ctx.app();
     let request_ctx = ctx.request();
 
     // 获取自定义数据
@@ -209,22 +209,22 @@ async fn my_handler(
 ### 上下文类型转换
 
 ```rust
-use flare_im_server_runtime::context::{Context, RequestContext, TenantContext};
+use flare_im_server_runtime::context::{Context, RequestContext, AppContext};
 
 // 从 RequestContext 创建 Context
 let req_ctx = RequestContext::new("req-123")
     .with_actor(ActorContext::new("user-456"));
 let ctx = Context::from(&req_ctx);
 
-// 从 TenantContext 创建 Context
-let tenant = TenantContext::new("tenant-123");
-let ctx = Context::from(&tenant);
+// 从 AppContext 创建 Context
+let app = AppContext::new("app-123");
+let ctx = Context::from(&app);
 
 // 从 Context 创建 RequestContext（自动构建）
 let req_ctx: RequestContext = (&ctx).into();
 
-// 从 Context 创建 TenantContext（自动构建）
-let tenant: TenantContext = (&ctx).into();
+// 从 Context 创建 AppContext（自动构建）
+let app: AppContext = (&ctx).into();
 ```
 
 ## 完整示例
@@ -233,7 +233,7 @@ let tenant: TenantContext = (&ctx).into();
 
 ```rust
 use flare_im_server_runtime::context::{Context, ContextExt};
-use flare_im_server_runtime::context::{TenantContext, RequestContext};
+use flare_im_server_runtime::context::{AppContext, RequestContext};
 use std::sync::Arc;
 use sqlx::PgPool;
 use std::time::Duration;
@@ -256,9 +256,9 @@ impl MessageService {
         let pool = ctx.get_data::<Arc<PgPool>>()
             .unwrap_or(&self.db_pool);
 
-        // 获取租户上下文
-        let tenant = ctx.tenant()
-            .ok_or_else(|| anyhow::anyhow!("tenant context required"))?;
+        // 获取应用上下文
+        let app = ctx.app()
+            .ok_or_else(|| anyhow::anyhow!("app context required"))?;
 
         // 创建子 Context 用于路由（5秒超时）
         let route_ctx = ctx.child().with_timeout(Duration::from_secs(5));
@@ -395,7 +395,7 @@ async fn main() -> Result<()> {
 
 Context 系统支持以下上下文类型：
 
-- **TenantContext**: 租户上下文（多租户隔离）
+- **AppContext**: 应用上下文（多应用隔离）
 - **RequestContext**: 请求上下文（包含 trace、actor、device 等）
 - **TraceContext**: 追踪上下文（分布式追踪）
 - **ActorContext**: 操作者上下文（权限校验和审计）
@@ -405,15 +405,15 @@ Context 系统支持以下上下文类型：
 ### 使用上下文类型
 
 ```rust
-use flare_im_server_runtime::context::{Context, TenantContext, RequestContext, DeviceContext};
+use flare_im_server_runtime::context::{Context, AppContext, RequestContext, DeviceContext};
 
 let ctx = Context::with_request_id("req-123")
-    .with_tenant(TenantContext::new("tenant-456"))
+    .with_app(AppContext::new("app-456"))
     .with_request(RequestContext::new("req-123"))
     .with_device(DeviceContext::new("device-789"));
 
 // 获取上下文
-let tenant = ctx.tenant();
+let app = ctx.app();
 let request = ctx.request();
 let device = ctx.device();
 ```

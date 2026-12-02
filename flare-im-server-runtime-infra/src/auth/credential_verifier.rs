@@ -1,5 +1,5 @@
 //! Bounded local projection verifier. No Control calls, JWT/User fallback,
-//! tenant activation, feature gates or resource authorization live here.
+//! app activation, feature gates or resource authorization live here.
 use super::{
     api_key::{ApiKeyPepper, ApiKeyToken},
     api_key_policy::{ApiKeyGrant, ApiKeyPolicyError, AuthorizedApiKey},
@@ -97,7 +97,7 @@ struct Entry {
 /// Cache grants, never tokens or successful identities. Every hit repeats the
 /// digest/mode/pepper/scope/IP/expiry checks. There is no stale-on-error grace.
 /// After local projection commit, an old positive may live at most 1 second;
-/// this is NOT a promise about upstream delivery lag or tenant-state gates.
+/// this is NOT a promise about upstream delivery lag or app-state gates.
 pub struct CachedApiKeyVerifier {
     reader: Arc<dyn LocalCredentialReader>,
     entries: Mutex<HashMap<String, Entry>>,
@@ -202,8 +202,8 @@ impl CachedApiKeyVerifier {
     }
 
     /// source_ip must be the socket peer or verified trusted-proxy result.
-    /// Explicit empty/wildcard/cross-app values never select a default tenant.
-    /// Callers MUST independently check active tenant, feature and resource PDP
+    /// Explicit empty/wildcard/cross-app values never select a default app.
+    /// Callers MUST independently check active app, feature and resource PDP
     /// on EVERY business request. No grant/hash/pepper leaves this method.
     pub async fn verify(
         &self,

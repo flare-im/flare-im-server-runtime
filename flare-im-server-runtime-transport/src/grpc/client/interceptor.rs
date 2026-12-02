@@ -16,8 +16,8 @@ pub struct ClientContextConfig {
     pub auto_generate_request_id: bool,
     /// 是否自动生成 trace_id（默认 true）
     pub auto_generate_trace_id: bool,
-    /// 默认 tenant_id（如果提供，会自动添加到所有请求）
-    pub default_tenant_id: Option<String>,
+    /// 默认 app_id（如果提供，会自动添加到所有请求）
+    pub default_app_id: Option<String>,
     /// 默认 Context（如果提供，会合并到所有请求）
     pub default_context: Option<Context>,
 }
@@ -27,7 +27,7 @@ impl Default for ClientContextConfig {
         Self {
             auto_generate_request_id: true,
             auto_generate_trace_id: true,
-            default_tenant_id: None,
+            default_app_id: None,
             default_context: None,
         }
     }
@@ -38,8 +38,8 @@ impl ClientContextConfig {
         Self::default()
     }
 
-    pub fn with_default_tenant_id(mut self, tenant_id: impl Into<String>) -> Self {
-        self.default_tenant_id = Some(tenant_id.into());
+    pub fn with_default_app_id(mut self, app_id: impl Into<String>) -> Self {
+        self.default_app_id = Some(app_id.into());
         self
     }
 
@@ -84,10 +84,10 @@ impl Interceptor for ClientContextInterceptor {
             .unwrap_or_else(Context::root);
 
         if let Some(ref default) = self.config.default_context {
-            if ctx.tenant_id().is_none()
-                && let Some(tid) = default.tenant_id()
+            if ctx.app_id().is_none()
+                && let Some(tid) = default.app_id()
             {
-                ctx = ctx.with_tenant_id(tid);
+                ctx = ctx.with_app_id(tid);
             }
             if ctx.trace_id().is_empty() {
                 let tid = default.trace_id();
@@ -122,17 +122,17 @@ impl Interceptor for ClientContextInterceptor {
             }
         }
 
-        if let Some(ref tenant_id) = self.config.default_tenant_id
-            && ctx.tenant_id().is_none()
+        if let Some(ref app_id) = self.config.default_app_id
+            && ctx.app_id().is_none()
         {
-            ctx = ctx.with_tenant_id(tenant_id.as_str());
+            ctx = ctx.with_app_id(app_id.as_str());
         }
 
         if self.config.auto_generate_request_id && ctx.request_id().is_empty() {
             let old = ctx;
             ctx = Context::with_request_id(Uuid::new_v4().to_string())
                 .with_trace_id(old.trace_id())
-                .with_tenant_id(old.tenant_id().unwrap_or(""))
+                .with_app_id(old.app_id().unwrap_or(""))
                 .with_user_id(old.user_id().unwrap_or(""));
             if let Some(sid) = old.session_id() {
                 ctx = ctx.with_session_id(sid);
@@ -162,18 +162,18 @@ pub fn default_context_interceptor() -> ClientContextInterceptor {
     ClientContextInterceptor::default()
 }
 
-/// 创建带默认 tenant_id 的拦截器
-pub fn context_interceptor_with_tenant(tenant_id: impl Into<String>) -> ClientContextInterceptor {
-    ClientContextInterceptor::new(ClientContextConfig::new().with_default_tenant_id(tenant_id))
+/// 创建带默认 app_id 的拦截器
+pub fn context_interceptor_with_app(app_id: impl Into<String>) -> ClientContextInterceptor {
+    ClientContextInterceptor::new(ClientContextConfig::new().with_default_app_id(app_id))
 }
 
-/// 创建带默认 tenant_id 和 user_id 的拦截器
-pub fn context_interceptor_with_tenant_and_user(
-    tenant_id: impl AsRef<str>,
+/// 创建带默认 app_id 和 user_id 的拦截器
+pub fn context_interceptor_with_app_and_user(
+    app_id: impl AsRef<str>,
     user_id: impl AsRef<str>,
 ) -> ClientContextInterceptor {
     let ctx = Context::root()
-        .with_tenant_id(tenant_id.as_ref())
+        .with_app_id(app_id.as_ref())
         .with_user_id(user_id.as_ref());
     ClientContextInterceptor::new(ClientContextConfig::new().with_default_context(ctx))
 }

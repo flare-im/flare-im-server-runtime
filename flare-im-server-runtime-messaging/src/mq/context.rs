@@ -18,7 +18,7 @@ use std::collections::HashMap;
 ///
 /// let ctx: Ctx = std::sync::Arc::new(
 ///     Context::with_request_id("req-1")
-///         .with_tenant_id("t1")
+///         .with_app_id("t1")
 ///         .with_user_id("u1")
 /// );
 /// let headers = ctx_to_mq_headers(&ctx);
@@ -39,10 +39,10 @@ pub fn ctx_to_mq_headers(ctx: &Ctx) -> HashMap<String, String> {
 /// use std::collections::HashMap;
 ///
 /// let mut headers = HashMap::new();
-/// headers.insert("x-tenant-id".to_string(), "t1".to_string());
+/// headers.insert("x-app-id".to_string(), "t1".to_string());
 /// headers.insert("x-user-id".to_string(), "u1".to_string());
 /// let ctx = mq_headers_to_ctx(&headers);
-/// assert_eq!(ctx.tenant_id(), Some("t1"));
+/// assert_eq!(ctx.app_id(), Some("t1"));
 /// assert_eq!(ctx.user_id(), Some("u1"));
 /// ```
 pub fn mq_headers_to_ctx(headers: &HashMap<String, String>) -> Ctx {
@@ -65,12 +65,12 @@ pub fn mq_headers_to_ctx(headers: &HashMap<String, String>) -> Ctx {
 /// use std::collections::HashMap;
 ///
 /// let ctx: Ctx = std::sync::Arc::new(
-///     Context::with_request_id("req-1").with_tenant_id("t1")
+///     Context::with_request_id("req-1").with_app_id("t1")
 /// );
 /// let mut headers = HashMap::new();
 /// headers.insert("content-type".to_string(), "application/json".to_string());
 /// merge_ctx_to_headers(&mut headers, &ctx);
-/// assert_eq!(headers.get("x-tenant-id"), Some(&"t1".to_string()));
+/// assert_eq!(headers.get("x-app-id"), Some(&"t1".to_string()));
 /// ```
 pub fn merge_ctx_to_headers(headers: &mut HashMap<String, String>, ctx: &Ctx) {
     let ctx_headers = ctx_to_mq_headers(ctx);
@@ -88,7 +88,7 @@ mod tests {
     fn test_ctx_roundtrip() {
         let mut ctx = Context::with_request_id("req-123")
             .with_trace_id("trace-456")
-            .with_tenant_id("tenant-1")
+            .with_app_id("app-1")
             .with_user_id("user-1")
             .with_device_id("device-1")
             .with_platform("web")
@@ -106,7 +106,7 @@ mod tests {
         let headers = ctx_to_mq_headers(&ctx);
         assert_eq!(headers.get("x-request-id"), Some(&"req-123".to_string()));
         assert_eq!(headers.get("x-trace-id"), Some(&"trace-456".to_string()));
-        assert_eq!(headers.get("x-tenant-id"), Some(&"tenant-1".to_string()));
+        assert_eq!(headers.get("x-app-id"), Some(&"app-1".to_string()));
         assert_eq!(headers.get("x-user-id"), Some(&"user-1".to_string()));
         assert_eq!(headers.get("x-device-id"), Some(&"device-1".to_string()));
         assert_eq!(headers.get("x-platform"), Some(&"web".to_string()));
@@ -123,7 +123,7 @@ mod tests {
         let restored_ctx = mq_headers_to_ctx(&headers);
         assert_eq!(restored_ctx.request_id(), "req-123");
         assert_eq!(restored_ctx.trace_id(), "trace-456");
-        assert_eq!(restored_ctx.tenant_id(), Some("tenant-1"));
+        assert_eq!(restored_ctx.app_id(), Some("app-1"));
         assert_eq!(restored_ctx.user_id(), Some("user-1"));
         assert_eq!(restored_ctx.device_id(), Some("device-1"));
         assert_eq!(restored_ctx.platform(), Some("web"));
@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn test_merge_ctx_to_headers() {
-        let ctx: Ctx = std::sync::Arc::new(Context::with_request_id("req-1").with_tenant_id("t1"));
+        let ctx: Ctx = std::sync::Arc::new(Context::with_request_id("req-1").with_app_id("t1"));
 
         let mut headers = HashMap::new();
         headers.insert("content-type".to_string(), "application/json".to_string());
@@ -154,6 +154,6 @@ mod tests {
 
         // Context headers 添加
         assert_eq!(headers.get("x-request-id"), Some(&"req-1".to_string()));
-        assert_eq!(headers.get("x-tenant-id"), Some(&"t1".to_string()));
+        assert_eq!(headers.get("x-app-id"), Some(&"t1".to_string()));
     }
 }

@@ -12,6 +12,16 @@
 
 下列改动与 1.1.0 的公开 API 或 Redis 存储格式不兼容，升级时须同步调整调用方。
 
+- 数据面「租户」统一改称应用：所有 `tenant_id` / `tenant` 标识符、声明与参数改为 `app_id` / `app`
+  （`Context::with_app_id` / `app_id`、`require_app_id`、`extract_app_id`、`require_app_id_from_ctx`、
+  `ClientContextConfig::with_default_app_id`、`context_interceptor_with_app(_and_user)`、`TokenClaims`、
+  `SignedContextIdentity` / `SignedContextClaims`、`IssuedToken`、`TokenIssueRequest`、`KickSignal`、
+  `TokenStore` 参数）；上下文键 `keys::TENANT_ID`（`x-tenant-id`）改为 `keys::APP_ID`（`x-app-id`）；
+  `ActorType::TenantAdmin` / `SignedActorType::TenantAdmin`（线上 `tenant_admin`）改为 `AppAdmin`（`app_admin`）；
+  Core 管理路由 `/tenant/*`、`/capabilities/tenant*` 改为 `/app/*`、`/capabilities/app*`，权限码
+  `core:tenant:*` 改为 `core:app:*`，`PLATFORM_SCOPE_TENANT` 改为 `PLATFORM_SCOPE_APP`。
+  `AuthenticatedPrincipal` 与鉴权 hook 响应只留一个 `app_id` / `appId`；`AppCredential` 去掉 `tenant_id`，
+  凭据格式改为 `app_id:secret`。
 - `SignedFirstContextLayer` 改名 `SignedIdentityLayer`（`SignedFirstContextService` 同改），一律要求签名：
   `new` 直接收 `SignedContextVerifier`，删掉 `require_signed`、`requires_signed` 与「未签名沿用元数据」的分支。
 - 共享运行时不再自己读 `FLARE_CORE_*`：调优与密钥变量的前缀由调用方以 `config::EnvPrefix`

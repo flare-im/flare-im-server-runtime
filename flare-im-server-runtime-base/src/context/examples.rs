@@ -16,12 +16,12 @@ pub async fn example_basic_usage() -> Result<()> {
         .with_request_id("req-001")
         .with_trace_id("trace-001")
         .with_user_id("user-001")
-        .with_tenant_id("tenant-001");
+        .with_app_id("app-001");
 
     println!("Request ID: {}", root_ctx.request_id());
     println!("Trace ID: {}", root_ctx.trace_id());
     println!("User ID: {:?}", root_ctx.user_id());
-    println!("Tenant ID: {:?}", root_ctx.tenant_id());
+    println!("App ID: {:?}", root_ctx.app_id());
 
     // 创建带超时的子 Context
     let timeout_ctx = root_ctx.with_timeout(Duration::from_secs(5));

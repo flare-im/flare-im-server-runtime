@@ -1,6 +1,6 @@
 //! Signed, cell-internal gRPC identity boundary.
 //!
-//! Only `x-flare-ctx` establishes actor and tenant. Legacy metadata may still be
+//! Only `x-flare-ctx` establishes actor and app. Legacy metadata may still be
 //! used on services which have not explicitly installed this layer.
 
 use std::convert::Infallible;
@@ -186,7 +186,7 @@ where
                     matches!(
                         name,
                         "x-user-id"
-                            | "x-tenant-id"
+                            | "x-app-id"
                             | "x-device-id"
                             | "x-session-id"
                             | "x-request-id"
@@ -208,7 +208,7 @@ fn signed_context(claims: &SignedContextClaims, token: &str) -> Ctx {
     let actor_type = match claims.actor_type {
         SignedActorType::User => ActorType::User,
         SignedActorType::Service => ActorType::Service,
-        SignedActorType::TenantAdmin => ActorType::TenantAdmin,
+        SignedActorType::AppAdmin => ActorType::AppAdmin,
         SignedActorType::System => ActorType::System,
         SignedActorType::Guest => ActorType::Guest,
         SignedActorType::Staff => ActorType::Staff,
@@ -234,7 +234,7 @@ fn signed_context(claims: &SignedContextClaims, token: &str) -> Ctx {
     // The key id the token verified with, so handlers can log which component signed it.
     actor = actor.with_attribute("kid", &claims.kid);
     let mut ctx = Context::with_request_id(&claims.request_id)
-        .with_tenant_id(&claims.tenant_id)
+        .with_app_id(&claims.app_id)
         .with_actor(actor);
     if let Some(trace_id) = &claims.trace_id {
         ctx = ctx.with_trace_id(trace_id);
@@ -242,7 +242,7 @@ fn signed_context(claims: &SignedContextClaims, token: &str) -> Ctx {
     if let Some(session_id) = &claims.session_id {
         ctx = ctx.with_session_id(session_id);
     }
-    // A TenantAdmin issuer signs the authenticated administrator's own id as
+    // An AppAdmin issuer signs the authenticated administrator's own id as
     // actor_id, and that id is also the acting user (issuers build the context
     // with user_id == actor_id and handlers record it as the operator). A Staff
     // actor signed by the admin partition is the operator the same way: handlers
@@ -253,7 +253,7 @@ fn signed_context(claims: &SignedContextClaims, token: &str) -> Ctx {
     // never get a user_id.
     if matches!(
         claims.actor_type,
-        SignedActorType::User | SignedActorType::TenantAdmin | SignedActorType::Staff
+        SignedActorType::User | SignedActorType::AppAdmin | SignedActorType::Staff
     ) {
         ctx = ctx.with_user_id(&claims.actor_id);
     }
@@ -345,7 +345,7 @@ mod tests {
         fn call(&mut self, req: HttpRequest<Body>) -> Self::Future {
             let ctx = req.extensions().get::<Ctx>().cloned().unwrap();
             let bare_identity_survived = req.headers().contains_key("x-user-id")
-                || req.headers().contains_key("x-tenant-id")
+                || req.headers().contains_key("x-app-id")
                 || req.headers().contains_key("x-actor-roles");
             *self.0.lock().unwrap() = Some((ctx, bare_identity_survived));
             ready(Ok(HttpResponse::new(Body::empty())))
@@ -372,7 +372,7 @@ mod tests {
             .sign(&SignedContextIdentity::new(
                 SignedActorType::User,
                 "real-user",
-                "real-tenant",
+                "real-app",
                 "request-1",
             ))
             .unwrap();
@@ -381,7 +381,7 @@ mod tests {
         let req = HttpRequest::builder()
             .header(SIGNED_CONTEXT_HEADER, &token)
             .header("x-user-id", "attacker")
-            .header("x-tenant-id", "other-tenant")
+            .header("x-app-id", "other-app")
             .header("x-actor-roles", "control")
             .body(Body::empty())
             .unwrap();
@@ -389,7 +389,7 @@ mod tests {
         let (ctx, had_legacy_headers) = seen.lock().unwrap().take().unwrap();
         assert!(!had_legacy_headers);
         assert_eq!(ctx.user_id(), Some("real-user"));
-        assert_eq!(ctx.tenant_id(), Some("real-tenant"));
+        assert_eq!(ctx.app_id(), Some("real-app"));
         assert_eq!(ctx.actor().unwrap().actor_id(), "real-user");
         assert!(ctx.actor().unwrap().roles().is_empty());
         assert_eq!(
@@ -404,18 +404,17 @@ mod tests {
             .insert("x-user-id", "attacker".parse().unwrap());
         tonic_req
             .metadata_mut()
-            .insert("x-tenant-id", "other-tenant".parse().unwrap());
+            .insert("x-app-id", "other-app".parse().unwrap());
         let merged = require_ctx_from_request(&tonic_req).unwrap();
         assert_eq!(merged.user_id(), Some("real-user"));
-        assert_eq!(merged.tenant_id(), Some("real-tenant"));
+        assert_eq!(merged.app_id(), Some("real-app"));
     }
 
     #[tokio::test]
     async fn current_session_comes_only_from_the_verified_user_claim() {
         let (signer, verifier) = keys();
-        let identity =
-            SignedContextIdentity::new(SignedActorType::User, "alice", "tenant-a", "req")
-                .with_session_id("current-session");
+        let identity = SignedContextIdentity::new(SignedActorType::User, "alice", "app-a", "req")
+            .with_session_id("current-session");
         let token = signer.sign(&identity).unwrap();
         let seen = Arc::new(Mutex::new(None));
         let mut service = SignedContextLayer::new(verifier).layer(ObservingService(seen.clone()));
@@ -439,12 +438,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tenant_admin_claims_restore_the_acting_user_and_nothing_else_does() {
+    async fn app_admin_claims_restore_the_acting_user_and_nothing_else_does() {
         let (signer, verifier) = keys();
         let sign = |actor_type, actor_id: &str, roles: &[&str]| {
             signer
                 .sign(
-                    &SignedContextIdentity::new(actor_type, actor_id, "tenant-a", "req-1")
+                    &SignedContextIdentity::new(actor_type, actor_id, "app-a", "req-1")
                         .with_roles(roles.iter().map(|role| role.to_string()).collect()),
                 )
                 .unwrap()
@@ -454,13 +453,13 @@ mod tests {
             SignedContextLayer::new(verifier.clone()).layer(ObservingService(seen.clone()));
         for (actor_type, actor_id, roles, expected_user) in [
             (
-                SignedActorType::TenantAdmin,
+                SignedActorType::AppAdmin,
                 "employee-1",
                 &["control"][..],
                 Some("employee-1"),
             ),
             (
-                SignedActorType::TenantAdmin,
+                SignedActorType::AppAdmin,
                 "employee-2",
                 &[][..],
                 Some("employee-2"),
@@ -579,14 +578,14 @@ mod tests {
             .layer(ObservingService(seen.clone()));
         let req = HttpRequest::builder()
             .header("x-user-id", "attacker")
-            .header("x-tenant-id", "other-tenant")
+            .header("x-app-id", "other-app")
             .body(Body::empty())
             .unwrap();
         service.call(req).await.unwrap();
         let (ctx, had_legacy_headers) = seen.lock().unwrap().take().unwrap();
         assert!(!had_legacy_headers);
         assert_eq!(ctx.user_id(), None);
-        assert_eq!(ctx.tenant_id(), None);
+        assert_eq!(ctx.app_id(), None);
         assert_eq!(ctx.actor().unwrap().actor_id(), "anonymous");
         assert_eq!(ctx.actor().unwrap().actor_type, ActorType::Guest);
         assert!(ctx.get_data::<VerifiedContext>().unwrap().token().is_none());
@@ -597,10 +596,10 @@ mod tests {
             .insert("x-user-id", "attacker".parse().unwrap());
         tonic_req
             .metadata_mut()
-            .insert("x-tenant-id", "other-tenant".parse().unwrap());
+            .insert("x-app-id", "other-app".parse().unwrap());
         let merged = require_ctx_from_request(&tonic_req).unwrap();
         assert_eq!(merged.user_id(), None);
-        assert_eq!(merged.tenant_id(), None);
+        assert_eq!(merged.app_id(), None);
     }
 
     #[test]
@@ -609,10 +608,10 @@ mod tests {
         req.metadata_mut()
             .insert("x-user-id", "legacy-user".parse().unwrap());
         req.metadata_mut()
-            .insert("x-tenant-id", "legacy-tenant".parse().unwrap());
+            .insert("x-app-id", "legacy-app".parse().unwrap());
         let ctx = require_ctx_from_request(&req).unwrap();
         assert_eq!(ctx.user_id(), Some("legacy-user"));
-        assert_eq!(ctx.tenant_id(), Some("legacy-tenant"));
+        assert_eq!(ctx.app_id(), Some("legacy-app"));
         assert!(ctx.get_data::<VerifiedContext>().is_none());
     }
 
@@ -623,7 +622,7 @@ mod tests {
             .sign(&SignedContextIdentity::new(
                 SignedActorType::User,
                 "alice",
-                "tenant-a",
+                "app-a",
                 "req-1",
             ))
             .unwrap();
@@ -640,7 +639,7 @@ mod tests {
             .append(SIGNED_CONTEXT_HEADER, token.parse().unwrap());
         let ctx = verify_signed_context_metadata(req.metadata(), &verifier).unwrap();
         assert_eq!(ctx.user_id(), Some("alice"));
-        assert_eq!(ctx.tenant_id(), Some("tenant-a"));
+        assert_eq!(ctx.app_id(), Some("app-a"));
         assert_eq!(
             ctx.get_data::<VerifiedContext>().unwrap().token(),
             Some(token.as_str())
@@ -700,7 +699,7 @@ mod tests {
         assert_eq!(
             require_staff_permission(&ctx, "core:users:kick")
                 .unwrap()
-                .tenant_id,
+                .app_id,
             "app-1"
         );
         assert_eq!(
@@ -713,7 +712,7 @@ mod tests {
             require_staff_permission_any(&ctx, &["core:users:read", "core:users:kick"]).is_ok()
         );
         assert_eq!(
-            require_staff_permission_any(&ctx, &["core:users:read", "core:tenant:read"])
+            require_staff_permission_any(&ctx, &["core:users:read", "core:app:read"])
                 .unwrap_err()
                 .code(),
             tonic::Code::PermissionDenied

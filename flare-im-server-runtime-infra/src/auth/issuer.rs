@@ -15,7 +15,7 @@ use super::{AuthError, AuthProviderConfig, AuthProviderMode, TokenService};
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TokenIssueRequest {
     pub user_id: String,
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     pub device_id: Option<String>,
     /// 请求的有效期；`None` 或超出服务 TTL 时按服务 TTL。
     pub ttl_secs: Option<u64>,
@@ -28,7 +28,7 @@ pub struct IssuedToken {
     pub expires_at: u64,
     pub user_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_id: Option<String>,
     /// 长效刷新令牌：接入令牌过期后凭它换新，无需重新登录（7x24）。
@@ -82,8 +82,8 @@ impl CoreJwtTokenIssuer {
             .ttl_secs
             .map(Duration::from_secs)
             .unwrap_or_else(|| self.service.ttl());
-        let tenant_id = request
-            .tenant_id
+        let app_id = request
+            .app_id
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty());
@@ -94,7 +94,7 @@ impl CoreJwtTokenIssuer {
             .filter(|s| !s.is_empty());
         let token = self
             .service
-            .generate_token_with_ttl(user_id, device_id, tenant_id, ttl)
+            .generate_token_with_ttl(user_id, device_id, app_id, ttl)
             .map_err(|err| AuthError::ProviderUnavailable(err.to_string()))?;
         let claims = self
             .service
@@ -103,14 +103,14 @@ impl CoreJwtTokenIssuer {
         // 同时下发一枚长效刷新令牌：接入令牌短命也能靠它维持 7x24 会话。
         let refresh_token = self
             .service
-            .generate_refresh_token(user_id, device_id, tenant_id)
+            .generate_refresh_token(user_id, device_id, app_id)
             .map_err(|err| AuthError::ProviderUnavailable(err.to_string()))?;
         let refresh_expires_at = Self::now_secs() + self.service.refresh_ttl().as_secs();
         Ok(IssuedToken {
             token,
             expires_at: claims.exp as u64,
             user_id: claims.sub,
-            tenant_id: claims.tenant_id,
+            app_id: claims.app_id,
             device_id: claims.device_id,
             refresh_token: Some(refresh_token),
             refresh_expires_at: Some(refresh_expires_at),
@@ -134,7 +134,7 @@ impl TokenIssuer for CoreJwtTokenIssuer {
         if let Ok(refresh_claims) = self.service.decode_refresh_claims(current_token) {
             let fresh = self.issue_sync(&TokenIssueRequest {
                 user_id: refresh_claims.sub.clone(),
-                tenant_id: refresh_claims.tenant_id.clone(),
+                app_id: refresh_claims.app_id.clone(),
                 device_id: refresh_claims.device_id.clone(),
                 ttl_secs: None,
             })?;
@@ -171,7 +171,7 @@ impl TokenIssuer for CoreJwtTokenIssuer {
         }
         let fresh = self.issue_sync(&TokenIssueRequest {
             user_id: claims.sub.clone(),
-            tenant_id: claims.tenant_id.clone(),
+            app_id: claims.app_id.clone(),
             device_id: claims.device_id.clone(),
             ttl_secs: None,
         })?;
@@ -199,7 +199,7 @@ struct HookIssueRequest<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     user_id: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    tenant_id: Option<&'a str>,
+    app_id: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     device_id: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -266,7 +266,7 @@ impl TokenIssuer for HttpHookTokenIssuer {
         self.call(HookIssueRequest {
             action: "issue",
             user_id: Some(request.user_id.as_str()),
-            tenant_id: request.tenant_id.as_deref(),
+            app_id: request.app_id.as_deref(),
             device_id: request.device_id.as_deref(),
             ttl_secs: request.ttl_secs,
             token: None,
@@ -278,7 +278,7 @@ impl TokenIssuer for HttpHookTokenIssuer {
         self.call(HookIssueRequest {
             action: "refresh",
             user_id: None,
-            tenant_id: None,
+            app_id: None,
             device_id: None,
             ttl_secs: None,
             token: Some(current_token),
@@ -331,14 +331,14 @@ mod tests {
         let issued = issuer
             .issue(TokenIssueRequest {
                 user_id: " hugo ".into(),
-                tenant_id: Some("0".into()),
+                app_id: Some("0".into()),
                 device_id: Some("ios-1".into()),
                 ttl_secs: Some(86_400),
             })
             .await
             .expect("issue");
         assert_eq!(issued.user_id, "hugo");
-        assert_eq!(issued.tenant_id.as_deref(), Some("0"));
+        assert_eq!(issued.app_id.as_deref(), Some("0"));
         assert_eq!(issued.device_id.as_deref(), Some("ios-1"));
         let now = CoreJwtTokenIssuer::now_secs();
         assert!(
@@ -365,7 +365,7 @@ mod tests {
         let issued = issuer
             .issue(TokenIssueRequest {
                 user_id: "u7".into(),
-                tenant_id: Some("0".into()),
+                app_id: Some("0".into()),
                 device_id: None,
                 ttl_secs: None,
             })
@@ -406,7 +406,7 @@ mod tests {
         let first = issuer
             .issue(TokenIssueRequest {
                 user_id: "u1".into(),
-                tenant_id: Some("t9".into()),
+                app_id: Some("t9".into()),
                 device_id: None,
                 ttl_secs: None,
             })
@@ -414,7 +414,7 @@ mod tests {
             .unwrap();
         let second = issuer.refresh(&first.token).await.expect("refresh");
         assert_eq!(second.user_id, "u1");
-        assert_eq!(second.tenant_id.as_deref(), Some("t9"));
+        assert_eq!(second.app_id.as_deref(), Some("t9"));
         assert_ne!(second.token, first.token);
 
         let other = CoreJwtTokenIssuer::new(
@@ -443,7 +443,7 @@ mod tests {
                 iat: (now - 200) as usize,
                 jti: "j-expired".into(),
                 device_id: None,
-                tenant_id: None,
+                app_id: None,
                 token_use: None,
             };
             encode(
@@ -478,7 +478,7 @@ mod tests {
             .generate_token_with_use(
                 "operator",
                 None,
-                Some("tenant-a"),
+                Some("app-a"),
                 Duration::from_secs(60),
                 Some("control"),
             )
@@ -498,7 +498,7 @@ mod tests {
                 iat: (now - 200) as usize,
                 jti: "expired-refresh".into(),
                 device_id: None,
-                tenant_id: Some("tenant-a".into()),
+                app_id: Some("app-a".into()),
                 token_use: Some("refresh".into()),
             },
             &EncodingKey::from_secret(secret.as_bytes()),
@@ -517,24 +517,18 @@ mod tests {
     impl super::super::TokenStore for MemStore {
         fn register(
             &self,
-            _tenant_id: &str,
+            _app_id: &str,
             _user_id: &str,
             _jti: &str,
             _ttl: Duration,
         ) -> Result<()> {
             Ok(())
         }
-        fn revoke(
-            &self,
-            _tenant_id: &str,
-            _user_id: &str,
-            jti: &str,
-            _ttl: Duration,
-        ) -> Result<()> {
+        fn revoke(&self, _app_id: &str, _user_id: &str, jti: &str, _ttl: Duration) -> Result<()> {
             self.revoked.lock().unwrap().push(jti.to_string());
             Ok(())
         }
-        fn revoke_user(&self, _tenant_id: &str, _user_id: &str, _ttl: Duration) -> Result<()> {
+        fn revoke_user(&self, _app_id: &str, _user_id: &str, _ttl: Duration) -> Result<()> {
             Ok(())
         }
         fn is_revoked(&self, jti: &str) -> Result<bool> {
@@ -591,18 +585,13 @@ mod tests {
 
     #[test]
     fn app_credentials_parse_and_validate() {
-        let creds = AppCredential::parse_list(
-            "app1:tenant1:0123456789abcdef, app2:tenant2:fedcba9876543210x",
-        )
-        .unwrap();
+        let creds =
+            AppCredential::parse_list("app1:0123456789abcdef, app2:fedcba9876543210x").unwrap();
         assert_eq!(creds.len(), 2);
         assert_eq!(creds[0].app_id, "app1");
-        assert_eq!(creds[0].tenant_id, "tenant1");
-        assert!(AppCredential::parse_list("app:0123456789abcdef").is_err());
-        assert!(AppCredential::parse_list("app::0123456789abcdef").is_err());
-        assert!(
-            AppCredential::parse_list("app:a:0123456789abcdef,app:b:fedcba9876543210").is_err()
-        );
+        assert_eq!(creds[1].secret, "fedcba9876543210x");
+        assert!(AppCredential::parse_list(":0123456789abcdef").is_err());
+        assert!(AppCredential::parse_list("app:0123456789abcdef,app:fedcba9876543210").is_err());
         let error = AppCredential::parse_list("secret-material-without-separators").unwrap_err();
         assert!(!error.to_string().contains("secret-material"));
         assert!(AppCredential::parse_list("nosecret").is_err());

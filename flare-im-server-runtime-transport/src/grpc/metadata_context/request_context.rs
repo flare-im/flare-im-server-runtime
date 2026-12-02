@@ -11,7 +11,7 @@ use crate::grpc::middleware::signed_context::VerifiedContext;
 // gRPC Request 提取函数
 // -----------------------------------------------------------------------------
 
-/// 合并 extensions（ContextLayer 注入）与 metadata 解码结果，优先保留非空的 user/tenant。
+/// 合并 extensions（ContextLayer 注入）与 metadata 解码结果，优先保留非空的 user/app。
 fn merge_request_context<T>(req: &Request<T>) -> Option<Ctx> {
     let from_extensions = get_context(req).cloned();
     // A verified (including explicitly anonymous) context is authoritative.
@@ -31,10 +31,10 @@ fn merge_request_context<T>(req: &Request<T>) -> Option<Ctx> {
             {
                 merged = merged.with_user_id(uid);
             }
-            if merged.tenant_id().is_none_or(|t| t.is_empty())
-                && let Some(tid) = md.tenant_id().filter(|t| !t.is_empty())
+            if merged.app_id().is_none_or(|t| t.is_empty())
+                && let Some(tid) = md.app_id().filter(|t| !t.is_empty())
             {
-                merged = merged.with_tenant_id(tid);
+                merged = merged.with_app_id(tid);
             }
             if merged.trace_id().is_empty() {
                 let trace = md.trace_id();
@@ -70,15 +70,15 @@ pub fn extract_ctx_from_request_opt<T>(req: &Request<T>) -> Option<Ctx> {
     merge_request_context(req)
 }
 
-/// 从 gRPC Request 中提取租户ID（便捷函数,必需版本）
+/// 从 gRPC Request 中提取应用ID（便捷函数,必需版本）
 ///
-/// 自动从 Context 中提取租户ID。
-pub fn require_tenant_id<T>(req: &Request<T>) -> Result<String, Status> {
+/// 自动从 Context 中提取应用ID。
+pub fn require_app_id<T>(req: &Request<T>) -> Result<String, Status> {
     let ctx = require_ctx_from_request(req)?;
-    ctx.tenant_id()
+    ctx.app_id()
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string())
-        .ok_or_else(|| Status::invalid_argument("Tenant ID is required in context"))
+        .ok_or_else(|| Status::invalid_argument("App ID is required in context"))
 }
 
 /// 从 gRPC Request 中提取用户ID（便捷函数,必需版本）

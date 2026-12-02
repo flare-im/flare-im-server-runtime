@@ -76,31 +76,27 @@ fn default_refresh_grace_secs() -> u64 {
     7 * 24 * 3600
 }
 
-/// 业务后端调用签发接口的凭据：`x-app-id` + `x-app-secret`。
+/// 业务后端调用签发接口的凭据：`x-app-id` + `x-app-secret`。`app_id` 就是令牌所属的数据面应用，
+/// 由部署配置决定，签发调用方不能另行指定。
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct AppCredential {
     pub app_id: String,
-    /// Authoritative data-plane tenant. Never supplied by the token issuance caller.
-    pub tenant_id: String,
     pub secret: String,
 }
 
 impl AppCredential {
-    /// 解析 `app1:tenant1:secret1,app2:tenant2:secret2` 形式的环境变量。
+    /// 解析 `app1:secret1,app2:secret2` 形式的环境变量。
     pub fn parse_list(value: &str) -> Result<Vec<Self>> {
         let mut out = Vec::new();
         for item in value.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-            let mut fields = item.splitn(3, ':');
-            let (Some(app_id), Some(tenant_id), Some(secret)) =
-                (fields.next(), fields.next(), fields.next())
-            else {
+            let Some((app_id, secret)) = item.split_once(':') else {
                 // Never include input: a malformed entry may itself contain the secret.
-                anyhow::bail!("app credential must be `app_id:tenant_id:secret`");
+                anyhow::bail!("app credential must be `app_id:secret`");
             };
-            let (app_id, tenant_id, secret) = (app_id.trim(), tenant_id.trim(), secret.trim());
-            if app_id.is_empty() || tenant_id.is_empty() || secret.len() < 16 {
+            let (app_id, secret) = (app_id.trim(), secret.trim());
+            if app_id.is_empty() || secret.len() < 16 {
                 anyhow::bail!(
-                    "app credential needs non-empty app_id, tenant_id and a secret of at least 16 bytes"
+                    "app credential needs a non-empty app_id and a secret of at least 16 bytes"
                 );
             }
             if out.iter().any(|cred: &Self| cred.app_id == app_id) {
@@ -108,7 +104,6 @@ impl AppCredential {
             }
             out.push(Self {
                 app_id: app_id.to_string(),
-                tenant_id: tenant_id.to_string(),
                 secret: secret.to_string(),
             });
         }
@@ -275,9 +270,8 @@ struct HookValidationResponse {
     active: bool,
     reason: Option<String>,
     user_id: Option<String>,
-    tenant_id: Option<String>,
-    device_id: Option<String>,
     app_id: Option<String>,
+    device_id: Option<String>,
     expires_at: Option<i64>,
     #[serde(default)]
     scopes: Vec<String>,
@@ -310,9 +304,8 @@ impl HookValidationResponse {
 
         Ok(AuthenticatedPrincipal {
             user_id,
-            tenant_id: self.tenant_id.filter(|value| !value.trim().is_empty()),
-            device_id: self.device_id.filter(|value| !value.trim().is_empty()),
             app_id: self.app_id.filter(|value| !value.trim().is_empty()),
+            device_id: self.device_id.filter(|value| !value.trim().is_empty()),
             expires_at: self.expires_at,
             scopes: self.scopes,
             metadata: self.metadata,
@@ -498,9 +491,8 @@ mod tests {
             active: true,
             reason: None,
             user_id: Some(" user-a ".to_string()),
-            tenant_id: Some("tenant-a".to_string()),
+            app_id: Some("app-a".to_string()),
             device_id: Some("device-a".to_string()),
-            app_id: Some("business-console".to_string()),
             expires_at: Some(100),
             scopes: vec!["message:send".to_string()],
             metadata: HashMap::from([("source".to_string(), "business".to_string())]),
@@ -509,9 +501,8 @@ mod tests {
         let principal = response.into_principal().expect("active principal");
 
         assert_eq!(principal.user_id, "user-a");
-        assert_eq!(principal.tenant_id.as_deref(), Some("tenant-a"));
+        assert_eq!(principal.app_id.as_deref(), Some("app-a"));
         assert_eq!(principal.device_id.as_deref(), Some("device-a"));
-        assert_eq!(principal.app_id.as_deref(), Some("business-console"));
         assert_eq!(principal.scopes, vec!["message:send"]);
         assert_eq!(
             principal.metadata.get("source").map(String::as_str),
@@ -538,9 +529,8 @@ mod tests {
             if self.accepts.as_deref() == Some(request.token.as_str()) {
                 return Ok(AuthenticatedPrincipal {
                     user_id: format!("u-{}", request.token),
-                    tenant_id: None,
-                    device_id: None,
                     app_id: None,
+                    device_id: None,
                     expires_at: None,
                     scopes: Vec::new(),
                     metadata: HashMap::new(),
@@ -570,11 +560,11 @@ mod tests {
     #[test]
     fn hook_response_deserializes_camelcase() {
         // 验证 hook 响应契约与鉴权 API 其余部分一致，走 camelCase。
-        let raw = r#"{"active":true,"userId":"3p-alice","tenantId":"0","expiresAt":123,"scopes":["message:send"],"metadata":{"source":"biz"}}"#;
+        let raw = r#"{"active":true,"userId":"3p-alice","appId":"0","expiresAt":123,"scopes":["message:send"],"metadata":{"source":"biz"}}"#;
         let resp: HookValidationResponse = serde_json::from_str(raw).unwrap();
         let p = resp.into_principal().unwrap();
         assert_eq!(p.user_id, "3p-alice");
-        assert_eq!(p.tenant_id.as_deref(), Some("0"));
+        assert_eq!(p.app_id.as_deref(), Some("0"));
         assert_eq!(p.expires_at, Some(123));
         assert_eq!(p.scopes, vec!["message:send"]);
     }
@@ -649,7 +639,7 @@ mod tests {
                 iat: now - 200,
                 jti: "j-expired".into(),
                 device_id: None,
-                tenant_id: Some("tenant-a".into()),
+                app_id: Some("app-a".into()),
                 token_use: None,
             },
             &EncodingKey::from_secret(secret.as_bytes()),
@@ -695,7 +685,7 @@ mod tests {
 
         assert!(composite.is_expired(&expired_core_token(secret)));
         let live = token_service
-            .generate_token("user-a", None, Some("tenant-a"))
+            .generate_token("user-a", None, Some("app-a"))
             .unwrap();
         assert!(!composite.is_expired(&live));
         for token in [
@@ -730,9 +720,8 @@ mod tests {
                 active: true,
                 reason: None,
                 user_id,
-                tenant_id: Some("tenant-a".to_string()),
+                app_id: Some("app-a".to_string()),
                 device_id: None,
-                app_id: None,
                 expires_at: None,
                 scopes: Vec::new(),
                 metadata: HashMap::new(),
@@ -762,7 +751,7 @@ mod tests {
     async fn core_jwt_validator_accepts_core_token() {
         let token_service = Arc::new(TokenService::new("secret", "flare-im-core", 3600));
         let token = token_service
-            .generate_token("user-a", Some("device-a"), Some("tenant-a"))
+            .generate_token("user-a", Some("device-a"), Some("app-a"))
             .expect("token");
         let validator = CoreJwtTokenValidator::new(CompositeTokenValidator::new(token_service));
 
@@ -778,7 +767,7 @@ mod tests {
             .expect("principal");
 
         assert_eq!(principal.user_id, "user-a");
-        assert_eq!(principal.tenant_id.as_deref(), Some("tenant-a"));
+        assert_eq!(principal.app_id.as_deref(), Some("app-a"));
         assert_eq!(principal.device_id.as_deref(), Some("device-a"));
     }
 
@@ -786,13 +775,13 @@ mod tests {
     async fn core_jwt_validator_rejects_refresh_and_control_tokens() {
         let token_service = Arc::new(TokenService::new("secret", "flare-im-core", 3600));
         let refresh = token_service
-            .generate_refresh_token("user-a", Some("device-a"), Some("tenant-a"))
+            .generate_refresh_token("user-a", Some("device-a"), Some("app-a"))
             .expect("refresh token");
         let control = token_service
             .generate_token_with_use(
                 "operator-a",
                 None,
-                Some("tenant-a"),
+                Some("app-a"),
                 Duration::from_secs(60),
                 Some("control"),
             )

@@ -16,7 +16,7 @@ use flare_im_server_runtime_base::context::Context;
 /// use flare_im_server_runtime_transport::grpc::client::set_context_metadata;
 /// use tonic::Request;
 ///
-/// let ctx = Context::with_request_id("req-123").with_tenant_id("tenant-456");
+/// let ctx = Context::with_request_id("req-123").with_app_id("app-456");
 /// let mut request = Request::new(());
 /// set_context_metadata(&mut request, &ctx);
 /// ```

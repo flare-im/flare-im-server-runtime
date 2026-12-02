@@ -2,7 +2,7 @@
 //!
 //! Elapsed time covers the entire `PgPool::acquire()` future, including permit
 //! waiting, dialing, validation and pool hooks. It is neither pure queue wait
-//! nor SQL/query latency. No pool, URL, SQL, tenant, credential or error text is
+//! nor SQL/query latency. No pool, URL, SQL, app, credential or error text is
 //! retained. Observing acquisition does not change SQLx's timeout or policy.
 
 use std::future::Future;

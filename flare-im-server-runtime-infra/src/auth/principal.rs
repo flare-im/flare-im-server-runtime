@@ -17,9 +17,8 @@ pub struct TokenValidationRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthenticatedPrincipal {
     pub user_id: String,
-    pub tenant_id: Option<String>,
-    pub device_id: Option<String>,
     pub app_id: Option<String>,
+    pub device_id: Option<String>,
     pub expires_at: Option<i64>,
     pub scopes: Vec<String>,
     pub metadata: HashMap<String, String>,
@@ -29,9 +28,8 @@ impl AuthenticatedPrincipal {
     pub fn from_token_claims(claims: TokenClaims) -> Self {
         Self {
             user_id: claims.sub,
-            tenant_id: claims.tenant_id,
+            app_id: claims.app_id,
             device_id: claims.device_id,
-            app_id: None,
             expires_at: Some(claims.exp as i64),
             // HS256 令牌没有 scope 声明;管理用途由 `token_use = "admin"` 表达,
             // 在这里派生成 `admin:*`,否则 admin-gateway 对本地签发的任何令牌都是 403。
@@ -136,7 +134,7 @@ mod token_use_tests {
             iat: 0,
             jti: "j".into(),
             device_id: None,
-            tenant_id: Some("0".into()),
+            app_id: Some("0".into()),
             token_use: token_use.map(str::to_string),
         }
     }

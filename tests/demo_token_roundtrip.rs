@@ -28,11 +28,11 @@ fn minted_demo_token_validates_with_same_secret() {
 
     let claims = svc.validate_token(&token).expect("同密钥必须验签通过");
     assert_eq!(claims.sub, "alice");
-    assert_eq!(claims.tenant_id.as_deref(), Some("0"));
+    assert_eq!(claims.app_id.as_deref(), Some("0"));
 }
 
 #[test]
-fn minted_token_carries_tenant_and_device_claims() {
+fn minted_token_carries_app_and_device_claims() {
     let svc = demo_service();
     let token = svc
         .generate_token("bob", Some("device-42"), Some("t9"))
@@ -42,9 +42,9 @@ fn minted_token_carries_tenant_and_device_claims() {
     assert_eq!(claims.sub, "bob");
     assert_eq!(claims.device_id.as_deref(), Some("device-42"));
     assert_eq!(
-        claims.tenant_id.as_deref(),
+        claims.app_id.as_deref(),
         Some("t9"),
-        "租户声明必须随 token 带出，否则下游按空租户处理"
+        "应用声明必须随 token 带出，否则下游按空应用处理"
     );
 }
 

@@ -6,7 +6,7 @@ English · [中文](README.zh-CN.md)
 
 ## Main Responsibilities
 
-- **Context**: Request context and trace propagation (`trace_id` / `request_id` / `tenant_id` / `user_id`, etc.).
+- **Context**: Request context and trace propagation (`trace_id` / `request_id` / `app_id` / `user_id`, etc.).
 - **Error**: Unified error model, error codes, builders, and gRPC-friendly conversions.
 - **Config**: Base configuration structures and layered configuration reading.
 - **I18n**: Default Chinese/English messages and internationalization support.

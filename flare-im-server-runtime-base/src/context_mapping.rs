@@ -7,12 +7,12 @@ use std::collections::HashMap;
 // Context 提取函数 (基础)
 // -----------------------------------------------------------------------------
 
-/// 从 Ctx 中提取租户ID（必需版本）
-pub fn require_tenant_id_from_ctx(ctx: &Ctx) -> Result<String, &'static str> {
-    ctx.tenant_id()
+/// 从 Ctx 中提取应用ID（必需版本）
+pub fn require_app_id_from_ctx(ctx: &Ctx) -> Result<String, &'static str> {
+    ctx.app_id()
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string())
-        .ok_or("Tenant ID is required in context")
+        .ok_or("App ID is required in context")
 }
 
 /// 从 Ctx 中提取用户ID（必需版本）
@@ -61,10 +61,10 @@ pub fn ctx_to_map(ctx: &Ctx) -> HashMap<String, String> {
     if !ctx.trace_id().is_empty() {
         map.insert(keys::TRACE_ID.to_string(), ctx.trace_id().to_string());
     }
-    if let Some(t) = ctx.tenant_id()
+    if let Some(t) = ctx.app_id()
         && !t.is_empty()
     {
-        map.insert(keys::TENANT_ID.to_string(), t.to_string());
+        map.insert(keys::APP_ID.to_string(), t.to_string());
     }
     if let Some(u) = ctx.user_id()
         && !u.is_empty()
@@ -131,8 +131,8 @@ pub fn map_to_ctx(map: &HashMap<String, String>) -> Ctx {
     if let Some(v) = map.get(keys::TRACE_ID).filter(|s| !s.is_empty()) {
         ctx = ctx.with_trace_id(v.as_str());
     }
-    if let Some(v) = map.get(keys::TENANT_ID).filter(|s| !s.is_empty()) {
-        ctx = ctx.with_tenant_id(v.as_str());
+    if let Some(v) = map.get(keys::APP_ID).filter(|s| !s.is_empty()) {
+        ctx = ctx.with_app_id(v.as_str());
     }
     if let Some(v) = map.get(keys::USER_ID).filter(|s| !s.is_empty()) {
         ctx = ctx.with_user_id(v.as_str());

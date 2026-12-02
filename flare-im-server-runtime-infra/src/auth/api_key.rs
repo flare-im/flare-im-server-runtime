@@ -1,4 +1,4 @@
-//! Business-neutral high-entropy API Key material. No tenant lookup or IAM policy.
+//! Business-neutral high-entropy API Key material. No app lookup or IAM policy.
 //!
 //! Control owns lifecycle/scopes and projects only the digest and public metadata.
 //! Each verifier needs the same dedicated 32-byte pepper. Never reuse JWT/Cell keys.

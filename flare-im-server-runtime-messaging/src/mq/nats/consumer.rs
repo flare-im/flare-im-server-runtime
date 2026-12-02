@@ -651,9 +651,9 @@ impl NatsMessageFetcher {
             ctx = ctx.with_trace_id(trace_id);
         }
 
-        // Tenant ID
-        if let Some(tenant_id) = headers.get(keys::TENANT_ID).filter(|s| !s.is_empty()) {
-            ctx = ctx.with_tenant_id(tenant_id);
+        // App ID
+        if let Some(app_id) = headers.get(keys::APP_ID).filter(|s| !s.is_empty()) {
+            ctx = ctx.with_app_id(app_id);
         }
 
         // User ID

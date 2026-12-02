@@ -14,7 +14,7 @@
 //! ```rust,ignore
 //! use flare_im_server_runtime::client::{ClientContextInterceptor, ClientContextConfig};
 //!
-//! let config = ClientContextConfig::new().with_default_tenant_id("tenant-123");
+//! let config = ClientContextConfig::new().with_default_app_id("app-123");
 //! let interceptor = ClientContextInterceptor::new(config);
 //! let client = YourServiceClient::with_interceptor(channel, interceptor);
 //! ```
@@ -25,7 +25,7 @@
 //! use flare_im_server_runtime::client::set_context_metadata;
 //! use flare_im_server_runtime::context::Context;
 //!
-//! let ctx = Context::root().with_tenant_id("tenant-123");
+//! let ctx = Context::root().with_app_id("app-123");
 //! let mut request = Request::new(my_request);
 //! set_context_metadata(&mut request, &ctx);
 //! ```
@@ -39,8 +39,8 @@ pub use crate::grpc::metadata_context::{decode_context_from_metadata, encode_con
 
 // 拦截器
 pub use interceptor::{
-    ClientContextConfig, ClientContextInterceptor, context_interceptor_with_tenant,
-    context_interceptor_with_tenant_and_user, default_context_interceptor,
+    ClientContextConfig, ClientContextInterceptor, context_interceptor_with_app,
+    context_interceptor_with_app_and_user, default_context_interceptor,
 };
 
 // Context 集成

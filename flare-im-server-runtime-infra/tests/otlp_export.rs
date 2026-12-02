@@ -79,7 +79,7 @@ async fn spans_reach_otlp_collector_with_json_logs_enabled() {
     init_tracing_subscriber(Some(&logging), Some(&otlp)).expect("install subscriber");
 
     {
-        let span = tracing::info_span!("otlp_probe_span", tenant_id = "t1");
+        let span = tracing::info_span!("otlp_probe_span", app_id = "t1");
         let _entered = span.enter();
         tracing::info!("inside probe span");
     }

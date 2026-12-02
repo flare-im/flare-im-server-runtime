@@ -41,17 +41,17 @@ impl RedisTokenStore {
         format!("{}:token:v2:revoked:{}", self.namespace, jti)
     }
 
-    /// Revocation mark from before the tenant-scoped key space. jti is globally
+    /// Revocation mark from before the app-scoped key space. jti is globally
     /// unique, so these keep applying until the tokens they name expire.
     fn legacy_revoked_key(&self, jti: &str) -> String {
         format!("{}:token:revoked:{}", self.namespace, jti)
     }
 
-    fn user_set_key(&self, tenant_id: &str, user_id: &str) -> String {
+    fn user_set_key(&self, app_id: &str, user_id: &str) -> String {
         format!(
             "{}:token:v2:user:{}:{}",
             self.namespace,
-            URL_SAFE_NO_PAD.encode(tenant_id),
+            URL_SAFE_NO_PAD.encode(app_id),
             URL_SAFE_NO_PAD.encode(user_id)
         )
     }
@@ -63,13 +63,13 @@ impl RedisTokenStore {
 }
 
 impl TokenStore for RedisTokenStore {
-    fn register(&self, tenant_id: &str, user_id: &str, jti: &str, ttl: Duration) -> Result<()> {
+    fn register(&self, app_id: &str, user_id: &str, jti: &str, ttl: Duration) -> Result<()> {
         let ttl_secs = ttl.as_secs().max(1);
         let mut conn = self
             .client
             .get_connection()
             .map_err(|err| anyhow!("failed to get redis connection: {err}"))?;
-        let user_key = self.user_set_key(tenant_id, user_id);
+        let user_key = self.user_set_key(app_id, user_id);
 
         let _: () = conn
             .set_ex(self.active_key(jti), 1, ttl_secs)
@@ -83,13 +83,13 @@ impl TokenStore for RedisTokenStore {
         Ok(())
     }
 
-    fn revoke(&self, tenant_id: &str, user_id: &str, jti: &str, ttl: Duration) -> Result<()> {
+    fn revoke(&self, app_id: &str, user_id: &str, jti: &str, ttl: Duration) -> Result<()> {
         let ttl_secs = ttl.as_secs().max(1);
         let mut conn = self
             .client
             .get_connection()
             .map_err(|err| anyhow!("failed to get redis connection: {err}"))?;
-        let user_key = self.user_set_key(tenant_id, user_id);
+        let user_key = self.user_set_key(app_id, user_id);
 
         conn.del::<_, ()>(self.active_key(jti))
             .map_err(|err| anyhow!("failed to delete active token key: {err}"))?;
@@ -102,13 +102,13 @@ impl TokenStore for RedisTokenStore {
         Ok(())
     }
 
-    fn revoke_user(&self, tenant_id: &str, user_id: &str, ttl: Duration) -> Result<()> {
+    fn revoke_user(&self, app_id: &str, user_id: &str, ttl: Duration) -> Result<()> {
         let ttl_secs = ttl.as_secs().max(1);
         let mut conn = self
             .client
             .get_connection()
             .map_err(|err| anyhow!("failed to get redis connection: {err}"))?;
-        let user_key = self.user_set_key(tenant_id, user_id);
+        let user_key = self.user_set_key(app_id, user_id);
 
         let tokens: Vec<String> = conn
             .smembers(&user_key)
@@ -159,11 +159,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn token_user_keys_do_not_alias_across_tenants_or_delimiters() {
+    fn token_user_keys_do_not_alias_across_apps_or_delimiters() {
         let store = RedisTokenStore::new("redis://127.0.0.1/").unwrap();
         assert_ne!(
-            store.user_set_key("tenant-a", "shared"),
-            store.user_set_key("tenant-b", "shared")
+            store.user_set_key("app-a", "shared"),
+            store.user_set_key("app-b", "shared")
         );
         assert_ne!(
             store.user_set_key("a:b", "c"),
@@ -175,13 +175,13 @@ mod tests {
     }
 
     #[test]
-    fn kick_signal_requires_tenant_and_preserves_device_scope() {
+    fn kick_signal_requires_app_and_preserves_device_scope() {
         let signal = KickSignal {
-            tenant_id: "tenant-a".into(),
+            app_id: "app-a".into(),
             user_id: "shared".into(),
             device_id: Some("ios".into()),
             connection_id: Some("old-connection".into()),
-            reason: Some("TENANT_UNAVAILABLE".into()),
+            reason: Some("APP_UNAVAILABLE".into()),
         };
         let encoded = serde_json::to_string(&signal).unwrap();
         assert_eq!(
@@ -191,7 +191,7 @@ mod tests {
         assert!(serde_json::from_str::<KickSignal>("shared").is_err());
         // Signals from publishers that predate the reason still decode.
         let legacy: KickSignal =
-            serde_json::from_str(r#"{"tenant_id":"tenant-a","user_id":"shared"}"#).unwrap();
+            serde_json::from_str(r#"{"app_id":"app-a","user_id":"shared"}"#).unwrap();
         assert_eq!(legacy.reason, None);
     }
 }

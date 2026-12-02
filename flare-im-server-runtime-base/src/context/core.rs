@@ -35,7 +35,7 @@ struct ContextInner {
     request_id: Arc<str>,
     trace_id: Arc<str>,
     user_id: Option<Arc<str>>,
-    tenant_id: Option<Arc<str>>,
+    app_id: Option<Arc<str>>,
     device_id: Option<Arc<str>>,
     platform: Option<Arc<str>>,
     session_id: Option<Arc<str>>,
@@ -56,7 +56,7 @@ impl Context {
                 request_id: empty_arc(),
                 trace_id: empty_arc(),
                 user_id: None,
-                tenant_id: None,
+                app_id: None,
                 device_id: None,
                 platform: None,
                 session_id: None,
@@ -79,7 +79,7 @@ impl Context {
                 },
                 trace_id: empty_arc(),
                 user_id: None,
-                tenant_id: None,
+                app_id: None,
                 device_id: None,
                 platform: None,
                 session_id: None,
@@ -98,7 +98,7 @@ impl Context {
                 request_id: Arc::clone(&self.inner.request_id),
                 trace_id: Arc::clone(&self.inner.trace_id),
                 user_id: self.inner.user_id.clone(),
-                tenant_id: self.inner.tenant_id.clone(),
+                app_id: self.inner.app_id.clone(),
                 device_id: self.inner.device_id.clone(),
                 platform: self.inner.platform.clone(),
                 session_id: self.inner.session_id.clone(),
@@ -164,11 +164,11 @@ impl Context {
         }
     }
 
-    pub fn with_tenant_id(&self, tenant_id: impl AsRef<str>) -> Self {
+    pub fn with_app_id(&self, app_id: impl AsRef<str>) -> Self {
         let c = self.child();
         Self {
             inner: Arc::new(ContextInner {
-                tenant_id: Some(Arc::from(tenant_id.as_ref())),
+                app_id: Some(Arc::from(app_id.as_ref())),
                 ..(*c.inner).clone()
             }),
         }
@@ -306,8 +306,8 @@ impl Context {
     pub fn user_id(&self) -> Option<&str> {
         self.inner.user_id.as_deref()
     }
-    pub fn tenant_id(&self) -> Option<&str> {
-        self.inner.tenant_id.as_deref()
+    pub fn app_id(&self) -> Option<&str> {
+        self.inner.app_id.as_deref()
     }
     pub fn device_id(&self) -> Option<&str> {
         self.inner.device_id.as_deref()
@@ -342,7 +342,7 @@ impl Clone for ContextInner {
             request_id: Arc::clone(&self.request_id),
             trace_id: Arc::clone(&self.trace_id),
             user_id: self.user_id.clone(),
-            tenant_id: self.tenant_id.clone(),
+            app_id: self.app_id.clone(),
             device_id: self.device_id.clone(),
             platform: self.platform.clone(),
             session_id: self.session_id.clone(),
@@ -436,11 +436,11 @@ mod tests {
         let ctx = Context::with_request_id("req-1")
             .with_trace_id("trace-1")
             .with_user_id("u1")
-            .with_tenant_id("t1");
+            .with_app_id("t1");
         assert_eq!(ctx.request_id(), "req-1");
         assert_eq!(ctx.trace_id(), "trace-1");
         assert_eq!(ctx.user_id(), Some("u1"));
-        assert_eq!(ctx.tenant_id(), Some("t1"));
+        assert_eq!(ctx.app_id(), Some("t1"));
     }
 
     #[tokio::test]

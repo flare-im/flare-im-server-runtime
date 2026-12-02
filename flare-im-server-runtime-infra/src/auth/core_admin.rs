@@ -6,16 +6,16 @@
 //! cannot drift: a route either exists here with its code, or it is not an admin route.
 //!
 //! A pattern under `/platform/` addresses no application: the partition serves it at
-//! `/admin/v1/<path without /platform>` and signs [`PLATFORM_SCOPE_TENANT`], never under
+//! `/admin/v1/<path without /platform>` and signs [`PLATFORM_SCOPE_APP`], never under
 //! `/admin/v1/apps/{app}/`.
 
 /// Core-side prefix of the admin surface (`admin-gateway`).
 pub const ADMIN_ROOT: &str = "/api/v1/admin";
 
-/// Tenant of a Staff context for a platform-scoped route ([`CoreAdminRoute::platform_scoped`]). The
+/// App of a Staff context for a platform-scoped route ([`CoreAdminRoute::platform_scoped`]). The
 /// signed context always names one concrete application; this one stands for "no application". A
 /// receiver accepts it as platform scope only together with platform staff.
-pub const PLATFORM_SCOPE_TENANT: &str = "platform";
+pub const PLATFORM_SCOPE_APP: &str = "platform";
 
 /// Prefix of the platform-scoped patterns.
 const PLATFORM_SCOPE_PREFIX: &str = "/platform/";
@@ -27,8 +27,8 @@ pub mod permission {
     pub const MESSAGES_EXPORT: &str = "core:messages:export";
     pub const USERS_READ: &str = "core:users:read";
     pub const USERS_KICK: &str = "core:users:kick";
-    pub const TENANT_READ: &str = "core:tenant:read";
-    pub const TENANT_KICK: &str = "core:tenant:kick";
+    pub const APP_READ: &str = "core:app:read";
+    pub const APP_KICK: &str = "core:app:kick";
     pub const CAPABILITIES_READ: &str = "core:capabilities:read";
     pub const CAPABILITIES_WRITE: &str = "core:capabilities:write";
     pub const PLUGINS_READ: &str = "core:plugins:read";
@@ -37,7 +37,7 @@ pub mod permission {
     pub const PLUGINS_PLATFORM_WRITE: &str = "core:plugins:platform:write";
     pub const HOOKS_READ: &str = "core:hooks:read";
     pub const HOOKS_WRITE: &str = "core:hooks:write";
-    /// Platform hooks (`tenant_id` empty): every application's messages go through them.
+    /// Platform hooks (`app_id` empty): every application's messages go through them.
     pub const HOOKS_PLATFORM_WRITE: &str = "core:hooks:platform:write";
     pub const MEDIAS_READ: &str = "core:medias:read";
     pub const MEDIAS_WRITE: &str = "core:medias:write";
@@ -50,8 +50,8 @@ pub mod permission {
         MESSAGES_EXPORT,
         USERS_READ,
         USERS_KICK,
-        TENANT_READ,
-        TENANT_KICK,
+        APP_READ,
+        APP_KICK,
         CAPABILITIES_READ,
         CAPABILITIES_WRITE,
         PLUGINS_READ,
@@ -92,7 +92,7 @@ pub struct CoreAdminRoute {
 
 impl CoreAdminRoute {
     /// Addresses no application: reachable only at the partition's platform paths, with
-    /// [`PLATFORM_SCOPE_TENANT`] as the signed tenant.
+    /// [`PLATFORM_SCOPE_APP`] as the signed app.
     pub fn platform_scoped(&self) -> bool {
         self.pattern.starts_with(PLATFORM_SCOPE_PREFIX)
     }
@@ -197,13 +197,13 @@ pub const ROUTES: &[CoreAdminRoute] = &[
         "/users/{user_id}/devices/{device_id}/kick",
         USERS_KICK,
     ),
-    write("POST", "/tenant/kick-all", TENANT_KICK),
-    read("GET", "/tenant/runtime", TENANT_READ),
+    write("POST", "/app/kick-all", APP_KICK),
+    read("GET", "/app/runtime", APP_READ),
     read("GET", "/capabilities/catalog", CAPABILITIES_READ),
-    read("GET", "/capabilities/tenant", CAPABILITIES_READ),
+    read("GET", "/capabilities/app", CAPABILITIES_READ),
     write(
         "PUT",
-        "/capabilities/tenant/{capability_id}",
+        "/capabilities/app/{capability_id}",
         CAPABILITIES_WRITE,
     ),
     read("GET", "/plugins", PLUGINS_READ),
@@ -472,7 +472,7 @@ mod tests {
         }
         assert!(resolve("POST", "/messages/export").unwrap().write);
         assert!(
-            resolve("PUT", "/capabilities/tenant/message.pin")
+            resolve("PUT", "/capabilities/app/message.pin")
                 .unwrap()
                 .write
         );

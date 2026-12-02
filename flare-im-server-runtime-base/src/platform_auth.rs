@@ -13,8 +13,8 @@
 /// Issuer of every control assertion the platform signs.
 pub const FLARE_PLATFORM_ISSUER: &str = "flare-platform";
 
-/// Audience of a projection-write assertion (Capability `TenantProjection`, Online
-/// `KickTenant`).
+/// Audience of a projection-write assertion (Capability `AppProjection`, Online
+/// `KickApp`).
 pub const CORE_PROJECTION_AUDIENCE: &str = "flare-core-projection";
 
 /// Audience of the read-only `ClientBuildStatsService.GetConnectionBuilds` assertion.

@@ -21,8 +21,8 @@ impl ContextFromHeaders for Ctx {
         if let Some(user_id) = header_value(headers, keys::USER_ID) {
             ctx = ctx.with_user_id(user_id);
         }
-        if let Some(tenant_id) = header_value(headers, keys::TENANT_ID) {
-            ctx = ctx.with_tenant_id(tenant_id);
+        if let Some(app_id) = header_value(headers, keys::APP_ID) {
+            ctx = ctx.with_app_id(app_id);
         }
         if let Some(device_id) = header_value(headers, keys::DEVICE_ID) {
             ctx = ctx.with_device_id(device_id);

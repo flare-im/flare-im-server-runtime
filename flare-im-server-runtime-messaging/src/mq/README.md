@@ -138,7 +138,7 @@ pub struct MessageContext {
 **Producer 端自动添加到消息头**:
 - `x-trace-id`: 追踪 ID
 - `x-request-id`: 请求 ID
-- `x-tenant-id`: 租户 ID
+- `x-app-id`: 应用 ID
 - `x-user-id`: 用户 ID
 - `x-device-id`: 设备 ID
 - `x-platform`: 平台信息
@@ -420,13 +420,13 @@ async fn handle(&self, message: Message) -> Result<MessageResult, ConsumerError>
         "Processing message"
     );
 
-    // 使用租户 ID 进行数据隔离
-    let tenant_id = ctx.ctx.tenant_id().ok_or_else(|| {
-        ConsumerError::Configuration("Missing tenant_id".to_string())
+    // 使用应用 ID 进行数据隔离
+    let app_id = ctx.ctx.app_id().ok_or_else(|| {
+        ConsumerError::Configuration("Missing app_id".to_string())
     })?;
 
     // 处理业务逻辑
-    self.process_with_tenant(tenant_id, &message).await?;
+    self.process_with_app(app_id, &message).await?;
 
     Ok(MessageResult::Ack)
 }

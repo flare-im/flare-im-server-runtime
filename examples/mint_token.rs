@@ -11,8 +11,8 @@
 //! export FLARE_TOKEN_SECRET="$(cat ../flare-im-core-server/logs/.dev-token-secret)"
 //! cargo run --example mint_token -- alice
 //!
-//! # 指定租户与有效期
-//! cargo run --example mint_token -- alice --tenant 0 --ttl 86400
+//! # 指定应用与有效期
+//! cargo run --example mint_token -- alice --app 0 --ttl 86400
 //!
 //! # 用你自己的密钥（必须与服务端配置的一致）
 //! FLARE_TOKEN_SECRET=你的密钥 cargo run --example mint_token -- alice
@@ -50,7 +50,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
     let mut user_id: Option<String> = None;
-    let mut tenant_id = "0".to_string();
+    let mut app_id = "0".to_string();
     let mut ttl = DEFAULT_TTL_SECS;
     let mut device_id: Option<String> = None;
 
@@ -61,11 +61,11 @@ fn main() {
                 print_usage();
                 return;
             }
-            "--tenant" => {
+            "--app" => {
                 i += 1;
                 match args.get(i) {
-                    Some(v) => tenant_id = v.clone(),
-                    None => return fail("--tenant 需要一个值"),
+                    Some(v) => app_id = v.clone(),
+                    None => return fail("--app 需要一个值"),
                 }
             }
             "--device" => {
@@ -105,11 +105,11 @@ fn main() {
     let issuer = std::env::var("FLARE_TOKEN_ISSUER").unwrap_or_else(|_| DEFAULT_ISSUER.to_string());
 
     let service = TokenService::new(secret, issuer, ttl);
-    match service.generate_token(&user_id, device_id.as_deref(), Some(&tenant_id)) {
+    match service.generate_token(&user_id, device_id.as_deref(), Some(&app_id)) {
         Ok(token) => {
             // token 本身走 stdout，方便 $(...) 直接取用；
             // 说明性文字一律走 stderr，不污染管道。
-            eprintln!("user_id={user_id} tenant_id={tenant_id} ttl={ttl}s");
+            eprintln!("user_id={user_id} app_id={app_id} ttl={ttl}s");
             println!("{token}");
         }
         Err(e) => fail(&format!("签发失败：{e}")),
@@ -124,7 +124,7 @@ fn print_usage() {
     cargo run --example mint_token -- <user_id> [选项]
 
 选项:
-    --tenant <id>   租户 ID（默认 "0"）
+    --app <id>   应用 ID（默认 "0"）
     --device <id>   设备 ID（可选）
     --ttl <秒>      有效期（默认 86400）
     -h, --help      显示本帮助

@@ -59,7 +59,7 @@ fallback. Grant Debug redacts digest/fingerprint; errors omit token/policy input
 
 This module alone is not CRED-02/MIG-05 acceptance. Receivers still need signed,
 versioned, persisted projections; gateways need bounded local lookup/cache
-(TTL1s, version invalidation, fail closed when refresh is unavailable), tenant
+(TTL1s, version invalidation, fail closed when refresh is unavailable), app
 availability gates, and actual endpoint authorization. A SQL fixture or unit
 test is not a containerized business API/revocation/outage test.
 
@@ -75,7 +75,7 @@ again before authorization. Unknown/missing JSON fields are rejected, Debug
 redacts material, and validated snapshots expose no mutable records.
 
 Core and the IM Server own their separate PG adapters and signed-worker RPCs; this
-shared module has no Proto/SQLx dependency, lifecycle authority or tenant
+shared module has no Proto/SQLx dependency, lifecycle authority or app
 availability fallback. Its four test groups include storage-to-policy roundtrip
 and disabled/revoked rejection. Gateway cache/loaders and Platform endpoints
 remain separate required work.
@@ -94,13 +94,13 @@ and UTC expiry after awaited IO. Positive TTL1s, negative TTL100ms,4096 entries,
 64 fixed single-flight shards,16 concurrent cold reads/waiters and250ms timeouts
 bound memory, IO and waiting. TTL begins before IO. An expired entry is never
 used when refresh fails; configuration mismatch/storage failure gives unavailable,
-not a default tenant or End User fallback. No raw record escapes verification.
+not a default app or End User fallback. No raw record escapes verification.
 
 Eight deterministic/paused-clock groups cover expiry on hits, revoke/disable,
 unknown/malformed/flooded IDs, simultaneous misses, read saturation/timeout,
 capacity eviction and independent request-policy checks. Core/IM Server additionally
 run real signed gRPC→PG→cached auth→empty revoke/restart tests. The1s bound starts
 at **local projection commit**, not the Control mutation; upstream outbox lag and
-reconciliation must still be measured. Tenant/feature/resource gates must run
+reconciliation must still be measured. App/feature/resource gates must run
 independently on every business request, and Platform must have separate pools/
 bulkheads. Gateway composition and actual Platform endpoints are still unfinished.

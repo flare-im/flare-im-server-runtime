@@ -21,9 +21,9 @@ pub mod signed_identity;
 pub mod timeout;
 
 pub use context::{
-    ContextLayer, ContextService, extract_actor_id, extract_context, extract_request_id,
-    extract_tenant_id, extract_user_id, get_context, require_actor_id, require_request_id,
-    require_tenant_id, require_user_id,
+    ContextLayer, ContextService, extract_actor_id, extract_app_id, extract_context,
+    extract_request_id, extract_user_id, get_context, require_actor_id, require_app_id,
+    require_request_id, require_user_id,
 };
 pub use rate_limit::RateLimitLayer;
 pub use retry::RetryLayer;

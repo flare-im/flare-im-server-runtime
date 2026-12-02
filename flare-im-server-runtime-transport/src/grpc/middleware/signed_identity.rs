@@ -3,7 +3,7 @@
 //!
 //! Every call carries exactly one `x-flare-ctx`; it is verified and becomes the
 //! only identity. Bare identity metadata that disagrees with it rejects the call,
-//! so a caller cannot pair a valid token with another tenant or user. The bare
+//! so a caller cannot pair a valid token with another app or user. The bare
 //! identity headers are then stripped, exactly as `SignedContextLayer` does.
 //! Methods marked exempt authenticate by other means (for example a forwarded
 //! admin bearer checked by the handler) and keep the metadata context unchanged.
@@ -30,17 +30,17 @@ use super::signed_context::{
 };
 
 /// Bare identity headers a signed call may repeat only with the signed values.
-const TENANT_HEADER: &str = "x-tenant-id";
+const APP_HEADER: &str = "x-app-id";
 const USER_HEADER: &str = "x-user-id";
 const ACTOR_ID_HEADER: &str = "x-actor-id";
 const ACTOR_TYPE_HEADER: &str = "x-actor-type";
 const ACTOR_ROLES_HEADER: &str = "x-actor-roles";
 
 /// Actor types a read service accepts by default: a user on whose behalf a
-/// gateway signs, a tenant administrator, and a Cell service.
+/// gateway signs, an app administrator, and a Cell service.
 const DEFAULT_ALLOWED: [SignedActorType; 3] = [
     SignedActorType::User,
-    SignedActorType::TenantAdmin,
+    SignedActorType::AppAdmin,
     SignedActorType::Service,
 ];
 
@@ -189,7 +189,7 @@ fn signed_actor_type(actor_type: SignedActorType) -> ActorType {
     match actor_type {
         SignedActorType::User => ActorType::User,
         SignedActorType::Service => ActorType::Service,
-        SignedActorType::TenantAdmin => ActorType::TenantAdmin,
+        SignedActorType::AppAdmin => ActorType::AppAdmin,
         SignedActorType::System => ActorType::System,
         SignedActorType::Guest => ActorType::Guest,
         SignedActorType::Staff => ActorType::Staff,
@@ -197,14 +197,14 @@ fn signed_actor_type(actor_type: SignedActorType) -> ActorType {
 }
 
 /// Every bare identity value a caller sends next to the token must equal the
-/// signed one: tenant, user (only `user` and `tenant_admin` actors have one),
+/// signed one: app, user (only `user` and `app_admin` actors have one),
 /// actor id and type, and the role set. A value that is not valid text is a
 /// conflict too. Absent headers are fine; device, session and request ids are
 /// not identity and are only stripped.
 fn bare_identity_conflicts(headers: &HeaderMap, claims: &SignedContextClaims) -> bool {
     let signed_user = matches!(
         claims.actor_type,
-        SignedActorType::User | SignedActorType::TenantAdmin
+        SignedActorType::User | SignedActorType::AppAdmin
     )
     .then_some(claims.actor_id.as_str());
     let signed_type = i32::from(signed_actor_type(claims.actor_type)).to_string();
@@ -220,7 +220,7 @@ fn bare_identity_conflicts(headers: &HeaderMap, claims: &SignedContextClaims) ->
                 Err(_) => true,
             })
     };
-    if mismatch(TENANT_HEADER, Some(claims.tenant_id.as_str()))
+    if mismatch(APP_HEADER, Some(claims.app_id.as_str()))
         || mismatch(USER_HEADER, signed_user)
         || mismatch(ACTOR_ID_HEADER, Some(claims.actor_id.as_str()))
         || mismatch(ACTOR_TYPE_HEADER, Some(signed_type.as_str()))
@@ -256,7 +256,7 @@ fn strip_bare_identity(headers: &mut HeaderMap) {
             matches!(
                 name,
                 "x-user-id"
-                    | "x-tenant-id"
+                    | "x-app-id"
                     | "x-device-id"
                     | "x-session-id"
                     | "x-request-id"
@@ -311,7 +311,7 @@ mod tests {
         fn call(&mut self, req: HttpRequest<Body>) -> Self::Future {
             let ctx = req.extensions().get::<Ctx>().cloned().unwrap();
             let bare = req.headers().contains_key("x-user-id")
-                || req.headers().contains_key("x-tenant-id")
+                || req.headers().contains_key("x-app-id")
                 || req.headers().contains_key("x-actor-type");
             *self.0.lock().unwrap() = Some((ctx, bare));
             ready(Ok(HttpResponse::new(Body::empty())))
@@ -334,7 +334,7 @@ mod tests {
     fn sign(signer: &SignedContextSigner, actor_type: SignedActorType, actor: &str) -> String {
         signer
             .sign(&SignedContextIdentity::new(
-                actor_type, actor, "tenant-a", "req-1",
+                actor_type, actor, "app-a", "req-1",
             ))
             .unwrap()
     }
@@ -373,7 +373,7 @@ mod tests {
             READ,
             &[
                 (SIGNED_CONTEXT_HEADER, &token),
-                ("x-tenant-id", "tenant-a"),
+                ("x-app-id", "app-a"),
                 ("x-user-id", "alice"),
                 ("x-actor-id", "alice"),
                 ("x-actor-type", "1"),
@@ -383,7 +383,7 @@ mod tests {
         assert_eq!(status, None);
         let (ctx, bare_survived) = seen.unwrap();
         assert!(!bare_survived);
-        assert_eq!(ctx.tenant_id(), Some("tenant-a"));
+        assert_eq!(ctx.app_id(), Some("app-a"));
         assert_eq!(ctx.user_id(), Some("alice"));
         let verified = ctx.get_data::<VerifiedContext>().unwrap();
         assert_eq!(verified.token(), Some(token.as_str()));
@@ -405,7 +405,7 @@ mod tests {
         let service = sign(&signer, SignedActorType::Service, "flare-orchestrator");
         let layer = SignedIdentityLayer::new(verifier);
         for (token, name, value) in [
-            (&user, "x-tenant-id", "tenant-b"),
+            (&user, "x-app-id", "app-b"),
             (&user, "x-user-id", "bob"),
             (&user, "x-actor-id", "bob"),
             (&user, "x-actor-type", "2"),
@@ -430,7 +430,7 @@ mod tests {
             READ,
             &[
                 (SIGNED_CONTEXT_HEADER, &service),
-                ("x-tenant-id", "tenant-a"),
+                ("x-app-id", "app-a"),
                 ("x-actor-id", "flare-orchestrator"),
                 ("x-actor-type", "2"),
             ],
@@ -445,11 +445,7 @@ mod tests {
     fn unsigned_and_invalid_calls_are_refused() {
         let (signer, verifier) = keys(63);
         let layer = SignedIdentityLayer::new(verifier);
-        let (status, seen) = call(
-            &layer,
-            READ,
-            &[("x-tenant-id", "tenant-b"), ("x-user-id", "bob")],
-        );
+        let (status, seen) = call(&layer, READ, &[("x-app-id", "app-b"), ("x-user-id", "bob")]);
         assert_eq!(status.as_deref(), Some("16"));
         assert!(seen.is_none());
 
@@ -483,9 +479,9 @@ mod tests {
             .exempt_method(admin)
             .allow_actor_types([SignedActorType::User]);
         // The exempt method keeps its metadata context and is not asked for a token.
-        let (status, seen) = call(&layer, admin, &[("x-tenant-id", "tenant-a")]);
+        let (status, seen) = call(&layer, admin, &[("x-app-id", "app-a")]);
         assert_eq!(status, None);
-        assert_eq!(seen.unwrap().0.tenant_id(), Some("tenant-a"));
+        assert_eq!(seen.unwrap().0.app_id(), Some("app-a"));
         // Other methods are still required to carry an accepted actor type.
         let (status, _) = call(&layer, READ, &[]);
         assert_eq!(status.as_deref(), Some("16"));

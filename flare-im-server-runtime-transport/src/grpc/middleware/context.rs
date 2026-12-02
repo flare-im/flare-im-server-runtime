@@ -18,14 +18,14 @@ use http::Request as HttpRequest;
 #[derive(Clone, Debug)]
 pub struct ContextLayer {
     allow_missing: bool,
-    default_tenant_id: Option<String>,
+    default_app_id: Option<String>,
 }
 
 impl ContextLayer {
     pub fn new() -> Self {
         Self {
             allow_missing: false,
-            default_tenant_id: None,
+            default_app_id: None,
         }
     }
 
@@ -34,8 +34,8 @@ impl ContextLayer {
         self
     }
 
-    pub fn with_default_tenant_id(mut self, tenant_id: impl Into<String>) -> Self {
-        self.default_tenant_id = Some(tenant_id.into());
+    pub fn with_default_app_id(mut self, app_id: impl Into<String>) -> Self {
+        self.default_app_id = Some(app_id.into());
         self
     }
 
@@ -60,7 +60,7 @@ impl<S> Layer<S> for ContextLayer {
         ContextService {
             inner: service,
             allow_missing: self.allow_missing,
-            default_tenant_id: self.default_tenant_id.clone(),
+            default_app_id: self.default_app_id.clone(),
         }
     }
 }
@@ -69,7 +69,7 @@ impl<S> Layer<S> for ContextLayer {
 pub struct ContextService<S> {
     inner: S,
     allow_missing: bool,
-    default_tenant_id: Option<String>,
+    default_app_id: Option<String>,
 }
 
 impl<S> tonic::server::NamedService for ContextService<S>
@@ -97,7 +97,7 @@ where
     fn call(&mut self, mut req: HttpRequest<Body>) -> Self::Future {
         let mut inner = self.inner.clone();
         let allow_missing = self.allow_missing;
-        let default_tenant_id = self.default_tenant_id.clone();
+        let default_app_id = self.default_app_id.clone();
         let metadata = {
             use tonic::metadata::MetadataMap;
             let mut m = MetadataMap::new();
@@ -123,8 +123,8 @@ where
                 Some(arc) => arc,
                 None if allow_missing => {
                     warn!("Context not found, allow_missing=true, using default");
-                    let default_ctx = match &default_tenant_id {
-                        Some(tid) => Context::root().with_tenant_id(tid.as_str()),
+                    let default_ctx = match &default_app_id {
+                        Some(tid) => Context::root().with_app_id(tid.as_str()),
                         None => Context::root(),
                     };
                     req.extensions_mut().insert(Arc::new(default_ctx));
@@ -141,14 +141,14 @@ where
             debug!(
                 request_id = %ctx.request_id(),
                 trace_id = %ctx.trace_id(),
-                tenant_id = ctx.tenant_id().unwrap_or("none"),
+                app_id = ctx.app_id().unwrap_or("none"),
                 "Context from request"
             );
 
-            if ctx.tenant_id().is_none() {
-                if let Some(tid) = &default_tenant_id {
-                    let with_tenant = (*ctx).clone().with_tenant_id(tid.as_str());
-                    req.extensions_mut().insert(Arc::new(with_tenant));
+            if ctx.app_id().is_none() {
+                if let Some(tid) = &default_app_id {
+                    let with_app = (*ctx).clone().with_app_id(tid.as_str());
+                    req.extensions_mut().insert(Arc::new(with_app));
                 } else {
                     req.extensions_mut().insert(ctx);
                 }
@@ -174,14 +174,14 @@ pub fn get_context<ReqBody>(req: &TonicRequest<ReqBody>) -> Option<&Ctx> {
     req.extensions().get::<Ctx>()
 }
 
-/// 租户 ID
-pub fn extract_tenant_id<ReqBody>(req: &TonicRequest<ReqBody>) -> Option<String> {
-    get_context(req).and_then(|c| c.tenant_id().map(String::from))
+/// 应用 ID
+pub fn extract_app_id<ReqBody>(req: &TonicRequest<ReqBody>) -> Option<String> {
+    get_context(req).and_then(|c| c.app_id().map(String::from))
 }
 
-pub fn require_tenant_id<ReqBody>(req: &TonicRequest<ReqBody>) -> Result<String, Status> {
-    extract_tenant_id(req)
-        .ok_or_else(|| Status::invalid_argument("tenant_id required (ContextLayer + x-tenant-id)"))
+pub fn require_app_id<ReqBody>(req: &TonicRequest<ReqBody>) -> Result<String, Status> {
+    extract_app_id(req)
+        .ok_or_else(|| Status::invalid_argument("app_id required (ContextLayer + x-app-id)"))
 }
 
 /// 用户 ID（user_id 或 actor.actor_id）

@@ -33,7 +33,7 @@ context propagation, service discovery, telemetry, and error-handling building
 blocks into a small set of composable crates.
 
 The package is business-neutral: it does not own IM product rules, inbox sync
-policy, moderation, or tenant-specific workflows. Those belong in application
+policy, moderation, or app-specific workflows. Those belong in application
 services and higher-level domain crates.
 
 API documentation: [docs.rs/flare-im-server-runtime](https://docs.rs/flare-im-server-runtime)
@@ -130,9 +130,9 @@ async fn main() -> anyhow::Result<()> {
 ```rust
 use flare_im_server_runtime::{Context, ErrorBuilder, ErrorCode, Result};
 
-fn require_tenant(ctx: &Context) -> Result<&str> {
-    ctx.tenant_id().ok_or_else(|| {
-        ErrorBuilder::new(ErrorCode::ConfigurationError, "tenant is required").build_error()
+fn require_app(ctx: &Context) -> Result<&str> {
+    ctx.app_id().ok_or_else(|| {
+        ErrorBuilder::new(ErrorCode::ConfigurationError, "app is required").build_error()
     })
 }
 ```

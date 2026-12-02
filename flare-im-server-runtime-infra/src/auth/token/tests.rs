@@ -36,7 +36,7 @@ fn changed_signed_context(
         .sign(&SignedContextIdentity::new(
             SignedActorType::User,
             "user-1",
-            "tenant-1",
+            "app-1",
             "request-1",
         ))
         .unwrap();
@@ -99,19 +99,15 @@ fn scoped_workload_contexts_mutually_reject_default_and_other_purposes() {
 #[test]
 fn signed_context_roundtrip_has_typed_actor_and_bounded_lifetime() {
     let (signer, verifier) = signed_context_services();
-    let identity = SignedContextIdentity::new(
-        SignedActorType::TenantAdmin,
-        "staff-7",
-        "tenant-1",
-        "request-42",
-    )
-    .with_roles(vec!["control".to_owned()])
-    .with_credential_id("credential-9");
+    let identity =
+        SignedContextIdentity::new(SignedActorType::AppAdmin, "staff-7", "app-1", "request-42")
+            .with_roles(vec!["control".to_owned()])
+            .with_credential_id("credential-9");
     let token = signer.sign(&identity).unwrap();
     let claims = verifier.verify(&token).unwrap();
-    assert_eq!(claims.actor_type, SignedActorType::TenantAdmin);
+    assert_eq!(claims.actor_type, SignedActorType::AppAdmin);
     assert_eq!(claims.actor_id, "staff-7");
-    assert_eq!(claims.tenant_id, "tenant-1");
+    assert_eq!(claims.app_id, "app-1");
     assert_eq!(claims.roles, vec!["control"]);
     assert_eq!(claims.credential_id.as_deref(), Some("credential-9"));
     assert_eq!(claims.request_id, "request-42");
@@ -128,12 +124,12 @@ fn staff_identity_carries_its_grant_and_may_be_platform_scoped() {
     let (signer, verifier) = signed_context_services();
     let platform = SignedContextIdentity::new(SignedActorType::Staff, "101", "", "request-1")
         .with_roles(vec!["platform:super_admin".to_owned()])
-        .with_staff_grant(None, Some("im:tenants".to_owned()), 9);
+        .with_staff_grant(None, Some("im:apps".to_owned()), 9);
     let claims = verifier.verify(&signer.sign(&platform).unwrap()).unwrap();
     assert_eq!(claims.actor_type, SignedActorType::Staff);
-    assert_eq!(claims.tenant_id, "");
+    assert_eq!(claims.app_id, "");
     assert_eq!(claims.org_id, None);
-    assert_eq!(claims.permission.as_deref(), Some("im:tenants"));
+    assert_eq!(claims.permission.as_deref(), Some("im:apps"));
     assert_eq!(claims.perm_version, Some(9));
     let organization = SignedContextIdentity::new(SignedActorType::Staff, "202", "0", "request-2")
         .with_staff_grant(Some("1000000000000000001".to_owned()), None, 0)
@@ -147,12 +143,12 @@ fn staff_identity_carries_its_grant_and_may_be_platform_scoped() {
 }
 
 #[test]
-fn only_staff_may_omit_the_tenant_or_carry_a_grant() {
+fn only_staff_may_omit_the_app_or_carry_a_grant() {
     let (signer, _) = signed_context_services();
     for actor_type in [
         SignedActorType::User,
         SignedActorType::Service,
-        SignedActorType::TenantAdmin,
+        SignedActorType::AppAdmin,
         SignedActorType::System,
         SignedActorType::Guest,
     ] {
@@ -160,7 +156,7 @@ fn only_staff_may_omit_the_tenant_or_carry_a_grant() {
             signer
                 .sign(&SignedContextIdentity::new(actor_type, "a", "", "r"))
                 .is_err(),
-            "{actor_type:?} with an empty tenant"
+            "{actor_type:?} with an empty app"
         );
         assert!(
             signer
@@ -205,7 +201,7 @@ fn tokens_without_grant_fields_still_verify() {
     assert_eq!(claims.permission, None);
     assert_eq!(claims.perm_version, None);
     let token = changed_signed_context(&signer, |claims| {
-        claims["permission"] = serde_json::json!("im:tenants");
+        claims["permission"] = serde_json::json!("im:apps");
     });
     assert!(
         verifier.verify(&token).is_err(),
@@ -217,7 +213,7 @@ fn tokens_without_grant_fields_still_verify() {
 fn signed_context_rejects_wrong_key_purpose_audience_and_tampering() {
     let (signer, verifier) = signed_context_services();
     let identity =
-        SignedContextIdentity::new(SignedActorType::User, "user-1", "tenant-1", "request-1");
+        SignedContextIdentity::new(SignedActorType::User, "user-1", "app-1", "request-1");
     let token = signer.sign(&identity).unwrap();
     let other_public = SigningKey::from_bytes(&[53; 32])
         .verifying_key()
@@ -244,7 +240,7 @@ fn signed_context_rejects_wrong_key_purpose_audience_and_tampering() {
     assert!(verifier.verify(&parts.join(".")).is_err());
     let control = signer
         .0
-        .generate_with_ed25519("staff", Some("tenant-1"), "control", "flare-internal")
+        .generate_with_ed25519("staff", Some("app-1"), "control", "flare-internal")
         .unwrap();
     assert!(verifier.verify(&control).is_err());
     assert!(verifier.key_set().is_single_key());
@@ -480,7 +476,7 @@ fn signed_context_rejects_expired_future_overlong_and_missing_claims() {
         "jti",
         "actor_type",
         "actor_id",
-        "tenant_id",
+        "app_id",
         "roles",
         "request_id",
     ] {
@@ -501,7 +497,7 @@ fn signed_context_rejects_expired_future_overlong_and_missing_claims() {
 #[test]
 fn signed_context_session_is_optional_bounded_and_user_only() {
     let (signer, verifier) = signed_context_services();
-    let user = SignedContextIdentity::new(SignedActorType::User, "alice", "tenant-a", "req");
+    let user = SignedContextIdentity::new(SignedActorType::User, "alice", "app-a", "req");
     let token = signer.sign(&user).unwrap();
     assert_eq!(verifier.verify(&token).unwrap().session_id, None);
     let token = signer
@@ -519,7 +515,7 @@ fn signed_context_session_is_optional_bounded_and_user_only() {
     ] {
         assert!(signer.sign(&user.clone().with_session_id(invalid)).is_err());
     }
-    let service = SignedContextIdentity::new(SignedActorType::Service, "worker", "tenant-a", "req");
+    let service = SignedContextIdentity::new(SignedActorType::Service, "worker", "app-a", "req");
     assert!(signer.sign(&service.with_session_id("session-a")).is_err());
     let forged = changed_signed_context(&signer, |claims| {
         claims["actor_type"] = "service".into();
@@ -532,16 +528,16 @@ fn signed_context_session_is_optional_bounded_and_user_only() {
 fn signed_context_rejects_invalid_identity_before_issuing() {
     let (signer, _) = signed_context_services();
     let base =
-        SignedContextIdentity::new(SignedActorType::Guest, "anonymous", "tenant-1", "request-1");
+        SignedContextIdentity::new(SignedActorType::Guest, "anonymous", "app-1", "request-1");
     assert!(signer.sign(&base).is_ok());
     assert!(
         signer
             .sign(&base.clone().with_roles(vec!["control".into()]))
             .is_err()
     );
-    let mut missing_tenant = base.clone();
-    missing_tenant.tenant_id.clear();
-    assert!(signer.sign(&missing_tenant).is_err());
+    let mut missing_app = base.clone();
+    missing_app.app_id.clear();
+    assert!(signer.sign(&missing_app).is_err());
     let mut bad_request = base;
     bad_request.request_id = "invalid\nheader".to_owned();
     assert!(signer.sign(&bad_request).is_err());
@@ -553,7 +549,7 @@ fn custom_ed_token(service: &TokenService, update: impl FnOnce(&mut serde_json::
         .unwrap()
         .as_secs();
     let mut claims = serde_json::json!({"sub":"employee-7", "iss":"test-issuer", "iat":now, "exp":now+60,
-        "jti":"test-id", "tenant_id":"env-a", "token_use":"control", "aud":"flare-internal"});
+        "jti":"test-id", "app_id":"env-a", "token_use":"control", "aud":"flare-internal"});
     update(&mut claims);
     encode(
         &Header::new(Algorithm::EdDSA),
@@ -564,7 +560,7 @@ fn custom_ed_token(service: &TokenService, update: impl FnOnce(&mut serde_json::
 }
 
 #[test]
-fn ed25519_roundtrip_preserves_actor_and_tenant() {
+fn ed25519_roundtrip_preserves_actor_and_app() {
     let (issuer, verifier) = ed_services();
     let token = issuer
         .generate_with_ed25519("employee-7", Some("env-a"), "control", "flare-internal")
@@ -573,7 +569,7 @@ fn ed25519_roundtrip_preserves_actor_and_tenant() {
         .validate_ed25519_with_use(&token, "control", "flare-internal")
         .unwrap();
     assert_eq!(claims.sub, "employee-7");
-    assert_eq!(claims.tenant_id.as_deref(), Some("env-a"));
+    assert_eq!(claims.app_id.as_deref(), Some("env-a"));
     assert_eq!(claims.exp - claims.iat, 60);
     assert_eq!(
         jsonwebtoken::decode_header(&token).unwrap().alg,
@@ -718,7 +714,7 @@ fn ed25519_accepts_base64_key_documents_and_rejects_malformed_keys() {
 fn hs256_token_roundtrip_uses_hmac_provider() {
     let service = TokenService::new("insecure-secret", "flare-im-core", 3600);
     let token = service
-        .generate_token("user-1", Some("device-1"), Some("tenant-1"))
+        .generate_token("user-1", Some("device-1"), Some("app-1"))
         .expect("token should be generated with HMAC provider");
 
     let claims = service
@@ -728,23 +724,23 @@ fn hs256_token_roundtrip_uses_hmac_provider() {
     assert_eq!(claims.sub, "user-1");
     assert_eq!(claims.iss, "flare-im-core");
     assert_eq!(claims.device_id.as_deref(), Some("device-1"));
-    assert_eq!(claims.tenant_id.as_deref(), Some("tenant-1"));
+    assert_eq!(claims.app_id.as_deref(), Some("app-1"));
 }
 
 #[test]
 fn normal_access_validation_rejects_refresh_and_control_tokens() {
     let service = TokenService::new("insecure-secret", "flare-im-core", 3600);
     let access = service
-        .generate_token("user-1", Some("device-1"), Some("tenant-1"))
+        .generate_token("user-1", Some("device-1"), Some("app-1"))
         .unwrap();
     let refresh = service
-        .generate_refresh_token("user-1", Some("device-1"), Some("tenant-1"))
+        .generate_refresh_token("user-1", Some("device-1"), Some("app-1"))
         .unwrap();
     let control = service
         .generate_token_with_use(
             "operator-1",
             None,
-            Some("tenant-1"),
+            Some("app-1"),
             Duration::from_secs(60),
             Some("control"),
         )

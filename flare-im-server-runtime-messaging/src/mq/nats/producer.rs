@@ -239,9 +239,9 @@ impl NatsProducer {
         // Request ID
         headers.insert(keys::REQUEST_ID, ctx.request_id());
 
-        // Tenant ID
-        if let Some(tenant_id) = ctx.tenant_id() {
-            headers.insert(keys::TENANT_ID, tenant_id);
+        // App ID
+        if let Some(app_id) = ctx.app_id() {
+            headers.insert(keys::APP_ID, app_id);
         }
 
         // User ID

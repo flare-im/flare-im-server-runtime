@@ -1,7 +1,7 @@
 //! 统一事件信封（分布式事件总线标准载荷）
 //!
 //! 用于跨服务、基于 Topic 的事件总线（Kafka / NATS 等）：按 `partition_key` 分区保证同流有序，
-//! 适用于 IM（conversation_id）、订单（order_id）、审计（tenant_id）等任意业务流。
+//! 适用于 IM（conversation_id）、订单（order_id）、审计（app_id）等任意业务流。
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -31,7 +31,7 @@ pub struct EventEnvelope {
 }
 
 impl EventEnvelope {
-    /// 构造信封。`partition_key` 由业务定义（如会话 ID、订单 ID、租户 ID）。
+    /// 构造信封。`partition_key` 由业务定义（如会话 ID、订单 ID、应用 ID）。
     pub fn new(
         event_type: impl Into<String>,
         partition_key: impl Into<String>,

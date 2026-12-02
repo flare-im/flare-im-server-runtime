@@ -1,4 +1,4 @@
-//! Validated, bounded local credential projections. No transport/DB/tenant state.
+//! Validated, bounded local credential projections. No transport/DB/app state.
 //! Serialization below is deliberately limited to hash-only storage records;
 //! the validated snapshot and grant never expose token, secret or pepper.
 use super::{

@@ -6,7 +6,7 @@
 
 ## 主要职责
 
-- **Context**：请求上下文与链路透传（`trace_id` / `request_id` / `tenant_id` / `user_id` 等）。
+- **Context**：请求上下文与链路透传（`trace_id` / `request_id` / `app_id` / `user_id` 等）。
 - **Error**：统一错误模型、错误码、构建器与 gRPC 友好转换。
 - **Config**：基础配置结构与分层配置读取能力。
 - **I18n**：默认中英文消息与国际化支持。

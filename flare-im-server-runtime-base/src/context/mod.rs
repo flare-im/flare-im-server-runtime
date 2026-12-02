@@ -18,8 +18,8 @@ pub mod keys {
     /// 用户 ID
     pub const USER_ID: &str = "x-user-id";
 
-    /// 租户 ID
-    pub const TENANT_ID: &str = "x-tenant-id";
+    /// 应用 ID
+    pub const APP_ID: &str = "x-app-id";
 
     /// 设备 ID
     pub const DEVICE_ID: &str = "x-device-id";
@@ -100,7 +100,7 @@ pub enum ActorType {
     Unspecified = 0,
     User = 1,
     Service = 2,
-    TenantAdmin = 3,
+    AppAdmin = 3,
     System = 4,
     Guest = 5,
     /// Platform or organization staff acting through the admin partition (v4 R1-3). Not a
@@ -113,7 +113,7 @@ impl From<i32> for ActorType {
         match v {
             1 => ActorType::User,
             2 => ActorType::Service,
-            3 => ActorType::TenantAdmin,
+            3 => ActorType::AppAdmin,
             4 => ActorType::System,
             5 => ActorType::Guest,
             6 => ActorType::Staff,

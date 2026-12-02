@@ -25,7 +25,7 @@ pub fn set_signed_context_token<T>(request: &mut Request<T>, token: &str) -> Res
 ///
 /// Pair it with `request_with_context(payload, ctx)` on the same verified
 /// context: the bare metadata that encodes is then the signed identity, which a
-/// signed-first receiver accepts. A context derived with another tenant or user
+/// signed-first receiver accepts. A context derived with another app or user
 /// keeps the original token, and such a receiver refuses the disagreement.
 pub fn forward_signed_context<T>(request: &mut Request<T>, ctx: &Context) -> Result<bool, Status> {
     match ctx
@@ -112,7 +112,7 @@ mod tests {
             .sign(&SignedContextIdentity::new(
                 SignedActorType::User,
                 "alice",
-                "tenant-a",
+                "app-a",
                 "req-1",
             ))
             .unwrap();
@@ -128,9 +128,7 @@ mod tests {
         );
 
         // A legacy context, even one naming the same user, forwards nothing.
-        let legacy = Context::root()
-            .with_tenant_id("tenant-a")
-            .with_user_id("alice");
+        let legacy = Context::root().with_app_id("app-a").with_user_id("alice");
         let mut outbound = Request::new(());
         assert!(!forward_signed_context(&mut outbound, &legacy).unwrap());
         assert!(outbound.metadata().get(SIGNED_CONTEXT_HEADER).is_none());

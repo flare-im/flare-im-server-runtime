@@ -1,4 +1,4 @@
-//! Per-process credential entry bulkhead; owns no business/tenant policy or plaintext.
+//! Per-process credential entry bulkhead; owns no business/app policy or plaintext.
 use std::{collections::HashMap, net::IpAddr, sync::Mutex, time::Duration};
 use tokio::{
     sync::{Semaphore, SemaphorePermit, TryAcquireError},

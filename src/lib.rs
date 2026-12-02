@@ -69,7 +69,7 @@ pub use flare_im_server_runtime_transport::grpc::metadata_context::{
 #[cfg(feature = "grpc")]
 pub use flare_im_server_runtime_transport::grpc::client::{
     ClientContextConfig, ClientContextInterceptor, SignedContextInterceptor,
-    context_interceptor_with_tenant, context_interceptor_with_tenant_and_user,
+    context_interceptor_with_app, context_interceptor_with_app_and_user,
     default_context_interceptor, forward_signed_context, request_with_context,
     set_context_metadata, set_signed_context_token,
 };
@@ -78,9 +78,9 @@ pub use flare_im_server_runtime_transport::grpc::client::{
 #[cfg(feature = "grpc")]
 pub use flare_im_server_runtime_transport::grpc::middleware::{
     ContextLayer, ContextService, SignedContextLayer, SignedContextService, SignedIdentityLayer,
-    SignedIdentityService, VerifiedContext, extract_actor_id, extract_context, extract_request_id,
-    extract_tenant_id, extract_user_id, get_context, require_actor_id, require_request_id,
-    require_staff_permission, require_staff_permission_any, require_tenant_id, require_user_id,
+    SignedIdentityService, VerifiedContext, extract_actor_id, extract_app_id, extract_context,
+    extract_request_id, extract_user_id, get_context, require_actor_id, require_app_id,
+    require_request_id, require_staff_permission, require_staff_permission_any, require_user_id,
     staff_claims,
 };
 
@@ -159,8 +159,8 @@ pub mod middleware {
     pub use flare_im_server_runtime_transport::grpc::middleware::{
         ContextLayer, ContextService, SignedContextLayer, SignedContextService,
         SignedIdentityLayer, SignedIdentityService, VerifiedContext, extract_actor_id,
-        extract_context, extract_request_id, extract_tenant_id, extract_user_id, get_context,
-        require_actor_id, require_request_id, require_tenant_id, require_user_id,
+        extract_app_id, extract_context, extract_request_id, extract_user_id, get_context,
+        require_actor_id, require_app_id, require_request_id, require_user_id,
     };
 }
 
@@ -172,8 +172,8 @@ pub mod middleware {
     pub use flare_im_server_runtime_transport::grpc::middleware::{
         ContextLayer, ContextService, SignedContextLayer, SignedContextService,
         SignedIdentityLayer, SignedIdentityService, VerifiedContext, extract_actor_id,
-        extract_context, extract_request_id, extract_tenant_id, extract_user_id, get_context,
-        require_actor_id, require_request_id, require_tenant_id, require_user_id,
+        extract_app_id, extract_context, extract_request_id, extract_user_id, get_context,
+        require_actor_id, require_app_id, require_request_id, require_user_id,
     };
 }
 
@@ -182,7 +182,7 @@ pub mod middleware {
 pub mod client {
     pub use flare_im_server_runtime_transport::grpc::client::{
         ClientContextConfig, ClientContextInterceptor, SignedContextInterceptor,
-        context_interceptor_with_tenant, context_interceptor_with_tenant_and_user,
+        context_interceptor_with_app, context_interceptor_with_app_and_user,
         default_context_interceptor, forward_signed_context, request_with_context,
         set_context_metadata, set_signed_context_token,
     };

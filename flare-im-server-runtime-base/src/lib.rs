@@ -6,7 +6,7 @@
 //!
 //! # Main Modules
 //!
-//! - [`context`] carries tenant, actor, trace, request, device, and audit
+//! - [`context`] carries app, actor, trace, request, device, and audit
 //!   metadata through async service boundaries.
 //! - [`error`] provides typed error codes, categories, builders, and localized
 //!   error payloads.

@@ -230,7 +230,7 @@ pub struct TokenClaims {
     pub iat: usize,
     pub jti: String,
     pub device_id: Option<String>,
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     /// 令牌用途：`Some("refresh")` 为长效刷新令牌，缺省/`access` 为接入令牌。
     /// 老令牌没有这个字段，反序列化为 `None`，按接入令牌处理（向后兼容）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -256,11 +256,11 @@ pub const INTERNAL_CONTEXT_TTL_SECS: u64 = 60;
 pub enum SignedActorType {
     User,
     Service,
-    TenantAdmin,
+    AppAdmin,
     System,
     Guest,
     /// Staff signed by the gateway admin partition after it verified a staff session or a
-    /// personal access token. `tenant_id` is the application being administered, or empty for
+    /// personal access token. `app_id` is the application being administered, or empty for
     /// platform-scoped work; `org_id`, `permission` and `perm_version` describe the grant.
     Staff,
 }
@@ -271,7 +271,7 @@ pub enum SignedActorType {
 pub struct SignedContextIdentity {
     pub actor_type: SignedActorType,
     pub actor_id: String,
-    pub tenant_id: String,
+    pub app_id: String,
     pub roles: Vec<String>,
     pub credential_id: Option<String>,
     pub request_id: String,
@@ -298,13 +298,13 @@ impl SignedContextIdentity {
     pub fn new(
         actor_type: SignedActorType,
         actor_id: impl Into<String>,
-        tenant_id: impl Into<String>,
+        app_id: impl Into<String>,
         request_id: impl Into<String>,
     ) -> Self {
         Self {
             actor_type,
             actor_id: actor_id.into(),
-            tenant_id: tenant_id.into(),
+            app_id: app_id.into(),
             roles: Vec::new(),
             credential_id: None,
             request_id: request_id.into(),
@@ -374,8 +374,8 @@ impl SignedContextIdentity {
         }
 
         let staff = self.actor_type == SignedActorType::Staff;
-        // Platform-scoped staff work has no application: only Staff may carry an empty tenant.
-        let tenant_ok = valid(&self.tenant_id, 256) || (staff && self.tenant_id.is_empty());
+        // Platform-scoped staff work has no application: only Staff may carry an empty app.
+        let app_ok = valid(&self.app_id, 256) || (staff && self.app_id.is_empty());
         let grant_ok = if staff {
             self.org_id.as_deref().is_none_or(|id| valid(id, 256))
                 && self.organization_scope.as_deref().is_none_or(|id| {
@@ -397,7 +397,7 @@ impl SignedContextIdentity {
                 && self.reason.is_none()
         };
         if !valid(&self.actor_id, 256)
-            || !tenant_ok
+            || !app_ok
             || !grant_ok
             || !valid(&self.request_id, 128)
             || self
@@ -433,7 +433,7 @@ pub struct SignedContextClaims {
     pub jti: String,
     pub actor_type: SignedActorType,
     pub actor_id: String,
-    pub tenant_id: String,
+    pub app_id: String,
     pub roles: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential_id: Option<String>,
@@ -467,7 +467,7 @@ impl SignedContextClaims {
         SignedContextIdentity {
             actor_type: self.actor_type,
             actor_id: self.actor_id.clone(),
-            tenant_id: self.tenant_id.clone(),
+            app_id: self.app_id.clone(),
             roles: self.roles.clone(),
             credential_id: self.credential_id.clone(),
             request_id: self.request_id.clone(),
@@ -578,7 +578,7 @@ impl SignedContextSigner {
             jti: Uuid::new_v4().to_string(),
             actor_type: identity.actor_type,
             actor_id: identity.actor_id.clone(),
-            tenant_id: identity.tenant_id.clone(),
+            app_id: identity.app_id.clone(),
             roles: identity.roles.clone(),
             credential_id: identity.credential_id.clone(),
             request_id: identity.request_id.clone(),
@@ -694,7 +694,7 @@ impl SignedContextVerifier {
             "jti",
             "actor_type",
             "actor_id",
-            "tenant_id",
+            "app_id",
             "roles",
             "request_id",
         ]);
@@ -802,7 +802,7 @@ impl TokenService {
     pub fn generate_with_ed25519(
         &self,
         subject: &str,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
         token_use: &str,
         aud: &str,
     ) -> Result<String> {
@@ -829,18 +829,13 @@ impl TokenService {
                 exp: now + self.ttl.as_secs() as usize,
                 jti: Uuid::new_v4().to_string(),
                 device_id: None,
-                tenant_id: tenant_id.map(str::to_owned),
+                app_id: app_id.map(str::to_owned),
                 token_use: Some(token_use.to_owned()),
             },
         };
         let token = encode(&Header::new(Algorithm::EdDSA), &claims, key)?;
         if let Some(store) = self.store.as_ref() {
-            store.register(
-                tenant_id.unwrap_or("0"),
-                subject,
-                &claims.claims.jti,
-                self.ttl,
-            )?;
+            store.register(app_id.unwrap_or("0"), subject, &claims.claims.jti, self.ttl)?;
         }
         Ok(token)
     }
@@ -913,14 +908,14 @@ impl TokenService {
         self.refresh_ttl
     }
 
-    /// Issues a token for the given user/device/tenant
+    /// Issues a token for the given user/device/app
     pub fn generate_token(
         &self,
         user_id: &str,
         device_id: Option<&str>,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
     ) -> Result<String> {
-        self.generate_token_with_ttl(user_id, device_id, tenant_id, self.ttl)
+        self.generate_token_with_ttl(user_id, device_id, app_id, self.ttl)
     }
 
     /// Issues a token with an explicit TTL (clamped to at least 60s and at most the service TTL).
@@ -931,10 +926,10 @@ impl TokenService {
         &self,
         user_id: &str,
         device_id: Option<&str>,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
         ttl: Duration,
     ) -> Result<String> {
-        self.generate_token_with_use(user_id, device_id, tenant_id, ttl, None)
+        self.generate_token_with_use(user_id, device_id, app_id, ttl, None)
     }
 
     /// 签发一枚带显式用途(`token_use`)的短期令牌。控制面 → 数据面的服务间令牌走这里
@@ -944,7 +939,7 @@ impl TokenService {
         &self,
         user_id: &str,
         device_id: Option<&str>,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
         ttl: Duration,
         token_use: Option<&str>,
     ) -> Result<String> {
@@ -962,7 +957,7 @@ impl TokenService {
             iat,
             jti: Uuid::new_v4().to_string(),
             device_id: device_id.map(|v| v.to_string()),
-            tenant_id: tenant_id.map(|v| v.to_string()),
+            app_id: app_id.map(|v| v.to_string()),
             token_use: token_use.map(|v| v.to_string()),
         };
 
@@ -970,7 +965,7 @@ impl TokenService {
             .map_err(|err| anyhow!("failed to encode token: {err}"))?;
 
         if let Some(store) = self.store.as_ref() {
-            store.register(tenant_id.unwrap_or("0"), &claims.sub, &claims.jti, ttl)?;
+            store.register(app_id.unwrap_or("0"), &claims.sub, &claims.jti, ttl)?;
         }
 
         Ok(token)
@@ -982,7 +977,7 @@ impl TokenService {
         &self,
         user_id: &str,
         device_id: Option<&str>,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
     ) -> Result<String> {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -996,14 +991,14 @@ impl TokenService {
             iat,
             jti: Uuid::new_v4().to_string(),
             device_id: device_id.map(|v| v.to_string()),
-            tenant_id: tenant_id.map(|v| v.to_string()),
+            app_id: app_id.map(|v| v.to_string()),
             token_use: Some(TOKEN_USE_REFRESH.to_string()),
         };
         let token = encode(&Header::default(), &claims, self.hmac_encoding_key()?)
             .map_err(|err| anyhow!("failed to encode refresh token: {err}"))?;
         if let Some(store) = self.store.as_ref() {
             store.register(
-                tenant_id.unwrap_or("0"),
+                app_id.unwrap_or("0"),
                 &claims.sub,
                 &claims.jti,
                 self.refresh_ttl,
@@ -1053,7 +1048,7 @@ impl TokenService {
     pub fn revoke(&self, claims: &TokenClaims, ttl: Duration) -> Result<()> {
         if let Some(store) = self.store.as_ref() {
             store.revoke(
-                claims.tenant_id.as_deref().unwrap_or("0"),
+                claims.app_id.as_deref().unwrap_or("0"),
                 &claims.sub,
                 &claims.jti,
                 ttl,
@@ -1068,9 +1063,9 @@ impl TokenService {
     }
 
     /// 撤销某用户的全部令牌（无 store 时为空操作）。
-    pub fn revoke_user(&self, tenant_id: &str, user_id: &str, ttl: Duration) -> Result<()> {
+    pub fn revoke_user(&self, app_id: &str, user_id: &str, ttl: Duration) -> Result<()> {
         if let Some(store) = self.store.as_ref() {
-            store.revoke_user(tenant_id, user_id, ttl)?;
+            store.revoke_user(app_id, user_id, ttl)?;
         }
         Ok(())
     }

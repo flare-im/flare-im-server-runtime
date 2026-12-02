@@ -386,7 +386,7 @@ mod tests {
                 ips,
             )
         };
-        for app in ["", "*", " app-a", "app/a", "租户"] {
+        for app in ["", "*", " app-a", "app/a", "应用"] {
             assert!(make(app, vec!["read".into()], vec![], None).is_err());
         }
         for scopes in [

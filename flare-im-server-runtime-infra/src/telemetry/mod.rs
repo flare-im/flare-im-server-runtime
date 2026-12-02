@@ -317,7 +317,7 @@ mod tests {
             .with_writer(move || writer.clone());
         let subscriber = tracing_subscriber::registry().with(layer);
         tracing::subscriber::with_default(subscriber, || {
-            let span = tracing::info_span!("send", tenant_id = "t1");
+            let span = tracing::info_span!("send", app_id = "t1");
             let _entered = span.enter();
             tracing::info!(message_id = "m1", "persisted");
         });
@@ -332,7 +332,7 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(line).expect("valid JSON line");
         assert_eq!(value["message"], "persisted");
         assert_eq!(value["message_id"], "m1");
-        assert_eq!(value["span"]["tenant_id"], "t1");
+        assert_eq!(value["span"]["app_id"], "t1");
         assert_eq!(value["level"], "INFO");
     }
 

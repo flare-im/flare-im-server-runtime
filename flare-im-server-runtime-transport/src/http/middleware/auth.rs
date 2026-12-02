@@ -69,18 +69,18 @@ pub async fn auth_middleware(
             debug!(
                 user_id = %claims.sub,
                 device_id = ?claims.device_id,
-                tenant_id = ?claims.tenant_id,
+                app_id = ?claims.app_id,
                 "Token validated successfully"
             );
 
             // 5. 将用户信息注入到请求 Header 中。
             // 身份头一律先剥离再按 claims 注入：claims 缺某声明时绝不放行客户端自带的
-            // 同名头（否则不带 tenant 声明的签发路径会成为跨租户逃逸口）。
+            // 同名头（否则不带 app 声明的签发路径会成为跨应用逃逸口）。
             let mut request = request;
             let headers = request.headers_mut();
             headers.remove(keys::USER_ID);
             headers.remove(keys::DEVICE_ID);
-            headers.remove(keys::TENANT_ID);
+            headers.remove(keys::APP_ID);
 
             // 注入用户 ID
             if let Ok(user_id) = HeaderValue::from_str(&claims.sub) {
@@ -94,11 +94,11 @@ pub async fn auth_middleware(
                 headers.insert(keys::DEVICE_ID, device_id_value);
             }
 
-            // 注入租户 ID
-            if let Some(tenant_id) = &claims.tenant_id
-                && let Ok(tenant_id_value) = HeaderValue::from_str(tenant_id)
+            // 注入应用 ID
+            if let Some(app_id) = &claims.app_id
+                && let Ok(app_id_value) = HeaderValue::from_str(app_id)
             {
-                headers.insert(keys::TENANT_ID, tenant_id_value);
+                headers.insert(keys::APP_ID, app_id_value);
             }
 
             next.run(request).await
@@ -121,12 +121,12 @@ pub async fn optional_auth_middleware(
     next: Next,
 ) -> Response {
     // 身份头一律先剥离：无 token / 坏 token 的放行路径绝不能把客户端伪造的
-    // x-user-id / x-device-id / x-tenant-id 透传给下游。
+    // x-user-id / x-device-id / x-app-id 透传给下游。
     {
         let headers = request.headers_mut();
         headers.remove(keys::USER_ID);
         headers.remove(keys::DEVICE_ID);
-        headers.remove(keys::TENANT_ID);
+        headers.remove(keys::APP_ID);
     }
     let headers = request.headers();
 
@@ -150,7 +150,7 @@ pub async fn optional_auth_middleware(
             debug!(
                 user_id = %claims.sub,
                 device_id = ?claims.device_id,
-                tenant_id = ?claims.tenant_id,
+                app_id = ?claims.app_id,
                 "Token validated successfully"
             );
 
@@ -167,10 +167,10 @@ pub async fn optional_auth_middleware(
                 headers.insert(keys::DEVICE_ID, device_id_value);
             }
 
-            if let Some(tenant_id) = &claims.tenant_id
-                && let Ok(tenant_id_value) = HeaderValue::from_str(tenant_id)
+            if let Some(app_id) = &claims.app_id
+                && let Ok(app_id_value) = HeaderValue::from_str(app_id)
             {
-                headers.insert(keys::TENANT_ID, tenant_id_value);
+                headers.insert(keys::APP_ID, app_id_value);
             }
 
             next.run(request).await

@@ -23,11 +23,11 @@ pub fn encode_context_to_metadata(metadata: &mut MetadataMap, ctx: &Context) {
     {
         metadata.insert(keys::TRACE_ID, val);
     }
-    if let Some(tenant_id) = ctx.tenant_id()
-        && !tenant_id.is_empty()
-        && let Ok(val) = tenant_id.parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>()
+    if let Some(app_id) = ctx.app_id()
+        && !app_id.is_empty()
+        && let Ok(val) = app_id.parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>()
     {
-        metadata.insert(keys::TENANT_ID, val);
+        metadata.insert(keys::APP_ID, val);
     }
     if let Some(user_id) = ctx.user_id()
         && !user_id.is_empty()
@@ -70,13 +70,13 @@ pub fn decode_context_from_metadata(metadata: &MetadataMap) -> Option<Ctx> {
 
     let mut ctx = Context::with_request_id(request_id);
 
-    if let Some(tenant_id) = metadata
-        .get(keys::TENANT_ID)
+    if let Some(app_id) = metadata
+        .get(keys::APP_ID)
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string())
         .filter(|s| !s.is_empty())
     {
-        ctx = ctx.with_tenant_id(tenant_id);
+        ctx = ctx.with_app_id(app_id);
     }
     if let Some(trace_id) = metadata
         .get(keys::TRACE_ID)
