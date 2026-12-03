@@ -1,10 +1,8 @@
 //! Read-only in-memory runtime receipt. Never reads env/files/SQL during a probe.
-use flare_im_server_runtime_base::config::EnvPrefix;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::Arc};
 use subtle::ConstantTimeEq;
-use zeroize::Zeroize;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct LoadedKeys {
@@ -67,21 +65,15 @@ impl RuntimeProbe {
             inventory: Arc::new(inventory),
         })
     }
-    /// `<prefix>_OPS_READ_TOKEN`: absent disables the route; an invalid present value fails startup. No fallback.
-    pub fn from_env(
-        env: EnvPrefix,
+    /// `observability.ops_read_token`: absent disables the route; an invalid value fails startup.
+    pub fn configured(
         component: &'static str,
+        token: Option<&str>,
         inventory: impl Fn() -> Option<Inventory> + Send + Sync + 'static,
     ) -> anyhow::Result<Option<Self>> {
-        match env.var("OPS_READ_TOKEN") {
-            Err(std::env::VarError::NotPresent) => Ok(None),
-            Err(_) => anyhow::bail!("invalid ops read token encoding"),
-            Ok(mut token) => {
-                let result = Self::new(component, &token, inventory);
-                token.zeroize();
-                result.map(Some)
-            }
-        }
+        token
+            .map(|token| Self::new(component, token, inventory))
+            .transpose()
     }
     pub fn receipt(&self, token: &str, nonce: &str) -> Result<Receipt, Refusal> {
         let supplied: [u8; 32] = Sha256::digest(token.as_bytes()).into();

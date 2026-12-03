@@ -1,14 +1,13 @@
 //! 服务发现配置
 
-use flare_im_server_runtime_base::config::EnvPrefix;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// 服务发现配置
 #[derive(Debug, Clone)]
 pub struct DiscoveryConfig {
-    /// 调优变量（`<prefix>_CONSUL_*`、`<prefix>_SERVICE_ADVERTISE_HOST` 等）的前缀，由调用方给。
-    pub env: EnvPrefix,
+    /// 注册与发现的调优值（来自配置树的 `registry` / `deployment` 段）。
+    pub tuning: DiscoveryTuning,
 
     /// 后端类型：etcd, consul, dns, mesh
     pub backend: BackendType,
@@ -35,13 +34,57 @@ pub struct DiscoveryConfig {
     pub refresh_interval: Option<u64>,
 }
 
-/// Consul / etcd 服务实例刷新间隔（秒）。
-///
-/// 环境变量 `<prefix>_CONSUL_DISCOVERY_REFRESH_INTERVAL`，默认 60（本地多进程 dev 降低 Consul 压力）。
-pub fn discovery_refresh_interval_secs(env: EnvPrefix) -> u64 {
-    env.parse::<u64>("CONSUL_DISCOVERY_REFRESH_INTERVAL")
-        .filter(|&v| v >= 5)
-        .unwrap_or(60)
+/// 注册与发现的调优值。调用方从配置树取（[`DiscoveryTuning::from_config`]），共享运行时不读环境变量。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoveryTuning {
+    /// 注册进注册中心的对外地址；不设用监听地址，`0.0.0.0` 换成环回。
+    pub advertise_host: Option<String>,
+    /// consul TTL 检查与 etcd 租约的时长（秒）。
+    pub ttl_secs: u64,
+    /// 心跳间隔（秒）。
+    pub heartbeat_secs: u64,
+    /// 实例列表刷新间隔（秒）。
+    pub refresh_interval_secs: u64,
+    /// 发现结果的本地缓存时长（秒）。
+    pub discover_cache_ttl_secs: u64,
+    /// 只发现健康检查通过的实例。
+    pub passing_only: bool,
+    /// consul 用 HTTP `/health` 检查代替 TTL 心跳。
+    pub http_check: bool,
+}
+
+impl Default for DiscoveryTuning {
+    fn default() -> Self {
+        Self {
+            advertise_host: None,
+            ttl_secs: 30,
+            heartbeat_secs: 10,
+            refresh_interval_secs: 60,
+            discover_cache_ttl_secs: 15,
+            passing_only: true,
+            http_check: false,
+        }
+    }
+}
+
+impl DiscoveryTuning {
+    /// 配置树 `registry` 段里的调优值。
+    pub fn from_registry(registry: &flare_im_server_runtime_config::Registry) -> Self {
+        Self {
+            advertise_host: registry
+                .advertise_host
+                .as_deref()
+                .map(str::trim)
+                .filter(|h| !h.is_empty())
+                .map(str::to_owned),
+            ttl_secs: registry.ttl_secs,
+            heartbeat_secs: registry.heartbeat_secs(),
+            refresh_interval_secs: registry.refresh_interval_secs,
+            discover_cache_ttl_secs: registry.discover_cache_ttl_secs,
+            passing_only: registry.passing_only,
+            http_check: registry.http_check,
+        }
+    }
 }
 
 /// 后端类型

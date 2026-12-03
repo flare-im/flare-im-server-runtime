@@ -39,7 +39,8 @@ pub use flare_im_server_runtime_messaging;
 pub use flare_im_server_runtime_transport;
 
 // Common module re-exports.
-pub use flare_im_server_runtime_base::config;
+/// Configuration loading (D21): the shared config tree.
+pub use flare_im_server_runtime_config as config;
 pub use flare_im_server_runtime_base::context;
 pub use flare_im_server_runtime_base::error;
 
@@ -53,11 +54,6 @@ pub use flare_im_server_runtime_base::{flare_err, flare_err_details};
 
 // Context type.
 pub use flare_im_server_runtime_base::context::Context;
-
-// Configuration types.
-pub use flare_im_server_runtime_base::config::{
-    Config, EnvPrefix, MeshConfig, RegistryConfig, ServerConfig, ServiceConfig, StorageConfig,
-};
 
 // gRPC request context extraction.
 #[cfg(feature = "grpc")]

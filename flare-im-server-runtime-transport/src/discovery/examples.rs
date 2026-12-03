@@ -37,7 +37,7 @@ async fn example_quick_start() -> Result<(), Box<dyn std::error::Error + Send + 
     // 快速构建：服务注册 + 发现（使用最优默认配置）
     let (registry, discover, _updater) = DiscoveryFactory::register_and_discover_with_consul(
         &consul,
-        crate::discovery::EnvPrefix::new("FLARE_EXAMPLE"),
+        &Default::default(),
         BackendType::Etcd,
         vec!["http://localhost:2379".to_string()],
         "signaling-online".to_string(),
@@ -80,7 +80,7 @@ async fn example_service_registration() -> Result<(), Box<dyn std::error::Error 
     backend_config.insert("endpoints".to_string(), json!(["http://localhost:2379"]));
 
     let config = DiscoveryConfig {
-        env: crate::discovery::EnvPrefix::new("FLARE_EXAMPLE"),
+        tuning: Default::default(),
         backend: BackendType::Etcd,
         backend_config,
         namespace: None,
@@ -144,7 +144,7 @@ async fn example_etcd_discovery() -> Result<(), Box<dyn std::error::Error + Send
     backend_config.insert("ttl".to_string(), json!(30));
 
     let config = DiscoveryConfig {
-        env: crate::discovery::EnvPrefix::new("FLARE_EXAMPLE"),
+        tuning: Default::default(),
         backend: BackendType::Etcd,
         backend_config,
         namespace: None,
@@ -186,7 +186,7 @@ async fn example_consul_discovery() -> Result<(), Box<dyn std::error::Error + Se
     backend_config.insert("service_type".to_string(), json!("message-orchestrator"));
 
     let config = DiscoveryConfig {
-        env: crate::discovery::EnvPrefix::new("FLARE_EXAMPLE"),
+        tuning: Default::default(),
         backend: BackendType::Consul,
         backend_config,
         namespace: None,
@@ -229,7 +229,7 @@ async fn example_dns_discovery() -> Result<(), Box<dyn std::error::Error + Send 
     backend_config.insert("service_type".to_string(), json!("storage-reader"));
 
     let config = DiscoveryConfig {
-        env: crate::discovery::EnvPrefix::new("FLARE_EXAMPLE"),
+        tuning: Default::default(),
         backend: BackendType::Dns,
         backend_config,
         namespace: None,
@@ -265,7 +265,7 @@ async fn example_tonic_integration() -> Result<(), Box<dyn std::error::Error + S
     backend_config.insert("service_type".to_string(), json!("signaling-online"));
 
     let config = DiscoveryConfig {
-        env: crate::discovery::EnvPrefix::new("FLARE_EXAMPLE"),
+        tuning: Default::default(),
         backend: BackendType::Etcd,
         backend_config,
         namespace: None,
@@ -348,7 +348,7 @@ async fn example_health_check() -> Result<(), Box<dyn std::error::Error + Send +
 
     // 启用健康检查
     let config = DiscoveryConfig {
-        env: crate::discovery::EnvPrefix::new("FLARE_EXAMPLE"),
+        tuning: Default::default(),
         backend: BackendType::Etcd,
         backend_config,
         namespace: None,
@@ -404,7 +404,7 @@ async fn example_batch_concurrent_calls() -> Result<(), Box<dyn std::error::Erro
     backend_config.insert("service_type".to_string(), json!("signaling-online"));
 
     let config = DiscoveryConfig {
-        env: crate::discovery::EnvPrefix::new("FLARE_EXAMPLE"),
+        tuning: Default::default(),
         backend: BackendType::Etcd,
         backend_config,
         namespace: None,
@@ -506,7 +506,7 @@ async fn example_with_namespace_and_version() -> Result<(), Box<dyn std::error::
     backend_config.insert("service_type".to_string(), json!("session"));
 
     let config = DiscoveryConfig {
-        env: crate::discovery::EnvPrefix::new("FLARE_EXAMPLE"),
+        tuning: Default::default(),
         backend: BackendType::Etcd,
         backend_config,
         namespace: Some(NamespaceConfig {
@@ -550,7 +550,7 @@ async fn example_with_tags() -> Result<(), Box<dyn std::error::Error + Send + Sy
     backend_config.insert("service_type".to_string(), json!("push"));
 
     let config = DiscoveryConfig {
-        env: crate::discovery::EnvPrefix::new("FLARE_EXAMPLE"),
+        tuning: Default::default(),
         backend: BackendType::Etcd,
         backend_config,
         namespace: None,

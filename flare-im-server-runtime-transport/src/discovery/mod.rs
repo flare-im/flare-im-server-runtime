@@ -16,9 +16,8 @@ pub use backend::consul::ConsulAgent;
 pub use balance::BalancedChannel;
 pub use config::{
     BackendType, DiscoveryConfig, HealthCheckConfig, LoadBalanceStrategy, NamespaceConfig,
-    TagFilter, VersionConfig, discovery_refresh_interval_secs,
+    DiscoveryTuning, TagFilter, VersionConfig,
 };
 pub use discover::{ChannelService, ServiceClient, ServiceDiscover, ServiceDiscoverUpdater};
 pub use factory::{DiscoveryFactory, ServiceRegistry};
-pub use flare_im_server_runtime_base::config::EnvPrefix;
 pub use instance::{InstanceMetadata, ServiceInstance};

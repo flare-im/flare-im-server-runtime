@@ -11,17 +11,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Result, anyhow, bail};
-use flare_im_server_runtime_base::config::EnvPrefix;
 use jsonwebtoken::DecodingKey;
 
 use super::token::ed25519_public_decoding_key;
 
-/// `<prefix>_INTERNAL_CTX_PUBLIC_KEY`: the single Cell public key (SPKI PEM, base64 PEM or base64 DER),
-/// registered as [`LEGACY_KID`].
-pub const INTERNAL_CTX_PUBLIC_KEY_VAR: &str = "INTERNAL_CTX_PUBLIC_KEY";
-/// The component key set: a JSON object `{"<kid>": "<key material>"}`, or the path of a directory
-/// holding one `<kid>.pem` (or `<kid>.pub`) file per component.
-pub const INTERNAL_CTX_PUBLIC_KEYS_VAR: &str = "INTERNAL_CTX_PUBLIC_KEYS";
 /// Key id of the single-key deployment, and of tokens whose header names no kid.
 pub const LEGACY_KID: &str = "legacy";
 
@@ -158,16 +151,10 @@ impl KeySet {
         Ok(set)
     }
 
-    /// `<prefix>_`[`INTERNAL_CTX_PUBLIC_KEYS_VAR`] (JSON or directory) layered over
-    /// `<prefix>_`[`INTERNAL_CTX_PUBLIC_KEY_VAR`] (the legacy key). `None` when neither is set.
-    pub fn from_env(env: EnvPrefix) -> Result<Option<Self>> {
-        Self::from_sources(
-            env_text(&env.name(INTERNAL_CTX_PUBLIC_KEYS_VAR))?.as_deref(),
-            env_text(&env.name(INTERNAL_CTX_PUBLIC_KEY_VAR))?.as_deref(),
-        )
-    }
-
-    /// [`Self::from_env`] on explicit values: `set` is the key-set spec, `single` the legacy key.
+    /// The key set from configured material: `set` is a JSON object `{"<kid>": "<key material>"}`
+    /// or the path of a directory holding one `<kid>.pem` (or `<kid>.pub`) per component; `single`
+    /// is the single Cell public key (SPKI PEM, base64 PEM or base64 DER), registered as
+    /// [`LEGACY_KID`]. `None` when neither is given.
     pub fn from_sources(set: Option<&str>, single: Option<&str>) -> Result<Option<Self>> {
         let set = set.map(str::trim).filter(|v| !v.is_empty());
         let single = single.map(str::trim).filter(|v| !v.is_empty());
@@ -219,15 +206,6 @@ impl KeySet {
                 .get(kid)
                 .or_else(|| self.single.then(|| self.keys.get(LEGACY_KID)).flatten()),
         }
-    }
-}
-
-fn env_text(name: &str) -> Result<Option<String>> {
-    match std::env::var(name) {
-        Ok(value) if value.trim().is_empty() => Ok(None),
-        Ok(value) => Ok(Some(value)),
-        Err(std::env::VarError::NotPresent) => Ok(None),
-        Err(std::env::VarError::NotUnicode(_)) => Err(anyhow!("{name} has invalid encoding")),
     }
 }
 

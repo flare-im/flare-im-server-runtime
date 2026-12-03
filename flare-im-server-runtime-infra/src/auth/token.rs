@@ -16,7 +16,7 @@ use sha2::{Sha256, Sha384, Sha512};
 use uuid::Uuid;
 
 use super::key_set::{
-    INTERNAL_CTX_PUBLIC_KEY_VAR, INTERNAL_CTX_PUBLIC_KEYS_VAR, KeySet, LEGACY_KID, valid_kid,
+    KeySet, LEGACY_KID, valid_kid,
 };
 use super::store::TokenStore;
 
@@ -636,20 +636,6 @@ impl SignedContextVerifier {
         self.audience = audience;
         self.token_use = token_use;
         Ok(self)
-    }
-
-    /// [`KeySet::from_env`]; an error when neither variable is set.
-    pub fn from_env(env: flare_im_server_runtime_base::config::EnvPrefix) -> Result<Self> {
-        let set = env.name(INTERNAL_CTX_PUBLIC_KEYS_VAR);
-        let single = env.name(INTERNAL_CTX_PUBLIC_KEY_VAR);
-        Self::from_env_optional(env)?.ok_or_else(|| anyhow!("{set} or {single} is required"))
-    }
-
-    /// [`KeySet::from_env`]; `None` when neither variable is set.
-    pub fn from_env_optional(
-        env: flare_im_server_runtime_base::config::EnvPrefix,
-    ) -> Result<Option<Self>> {
-        Ok(KeySet::from_env(env)?.map(Self::from_key_set))
     }
 
     /// Accept `Staff` only from these key ids; other actor types are not affected.

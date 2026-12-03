@@ -10,7 +10,6 @@ use tokio::sync::Mutex;
 
 use crate::discovery::{DiscoveryBackend, DiscoveryConfig, ServiceInstance};
 use base64::Engine;
-use flare_im_server_runtime_base::config::EnvPrefix;
 use flare_im_server_runtime_infra::kv::{KvBackend, KvEntry, KvError};
 
 struct DiscoverCacheEntry {
@@ -45,12 +44,11 @@ impl ConsulAgent {
     }
 }
 
-fn discover_cache_ttl(env: EnvPrefix) -> Duration {
-    Duration::from_secs(
-        env.parse::<u64>("CONSUL_DISCOVER_CACHE_TTL_SECS")
-            .filter(|&v| v > 0)
-            .unwrap_or(15),
-    )
+
+impl Default for ConsulAgent {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 fn discover_cache_key(
@@ -89,8 +87,8 @@ pub struct ConsulBackend {
     http_client: Arc<HttpClient>,
     discover_cache: Arc<Mutex<HashMap<String, DiscoverCacheEntry>>>,
     consul_url: String,
-    /// 调优变量前缀（`<prefix>_SERVICE_ADVERTISE_HOST`、`<prefix>_CONSUL_*`）
-    env: EnvPrefix,
+    /// 注册与发现的调优值
+    tuning: crate::discovery::DiscoveryTuning,
     /// 默认命名空间（用于 unregister 等操作）
     _default_namespace: String,
 }
@@ -118,7 +116,7 @@ impl ConsulBackend {
             http_client: agent.http.clone(),
             discover_cache: agent.discover_cache.clone(),
             consul_url,
-            env: config.env,
+            tuning: config.tuning.clone(),
             _default_namespace: default_namespace,
         })
     }
@@ -319,7 +317,7 @@ impl DiscoveryBackend for ConsulBackend {
         tags: Option<&HashMap<String, String>>,
     ) -> Result<Vec<ServiceInstance>, Box<dyn std::error::Error + Send + Sync>> {
         let cache_key = discover_cache_key(service_type, namespace, version, tags);
-        let ttl = discover_cache_ttl(self.env);
+        let ttl = Duration::from_secs(self.tuning.discover_cache_ttl_secs.max(1));
 
         {
             let cache = self.discover_cache.lock().await;
@@ -388,12 +386,7 @@ impl DiscoveryBackend for ConsulBackend {
         // 所以给一个显式的对外地址入口：容器编排里把它设成服务名（compose 网络的
         // DNS 能解析），不设时保持原行为，单机部署不受影响。
         let service_ip = instance.address.ip();
-        let advertise_host = self
-            .env
-            .var("SERVICE_ADVERTISE_HOST")
-            .ok()
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty());
+        let advertise_host = self.tuning.advertise_host.clone();
         let service_address = match advertise_host {
             Some(host) => host,
             None if service_ip.is_unspecified() => {
@@ -411,7 +404,7 @@ impl DiscoveryBackend for ConsulBackend {
         // 对于 gRPC 服务，默认使用 TTL 检查（因为可能没有 HTTP 健康检查端点）
         // 如果设置了 <prefix>_CONSUL_USE_HTTP_CHECK 环境变量，则使用 HTTP 检查
         let check_id = format!("service:{}", instance.instance_id);
-        let check = if self.env.var("CONSUL_USE_HTTP_CHECK").is_ok() {
+        let check = if self.tuning.http_check {
             // HTTP 健康检查模式
             serde_json::json!({
                 "HTTP": format!("http://{}:{}/health", service_address, instance.address.port()),
@@ -430,7 +423,7 @@ impl DiscoveryBackend for ConsulBackend {
             // - 宽松模式：心跳 30s，TTL 60s（故障检测 < 60s，适合非关键服务）
             //
             // TTL 应该是心跳间隔的 2-2.5 倍，确保网络抖动时不会误判
-            let ttl_seconds = self.env.parse::<u64>("CONSUL_TTL_SECONDS").unwrap_or(45); // 默认 45 秒（平衡模式）
+            let ttl_seconds = self.tuning.ttl_secs; // 默认 45 秒（平衡模式）
 
             let deregister_seconds = ttl_seconds * 2; // 注销延迟 = TTL * 2
 
@@ -548,18 +541,6 @@ impl DiscoveryBackend for ConsulBackend {
     }
 }
 
-/// `<prefix>_CONSUL_PASSING_ONLY`：发现时是否只要健康检查通过的实例。默认只要通过的——否则健康检查已经
-/// 失败、但还没到 `DeregisterCriticalServiceAfter` 的实例（宕机的网关最长要等 TTL × 2）仍会被选中，
-/// 调用方一直往死实例上连。显式设 `false`/`0`/`no`/`off` 才返回全部实例（排查用）。
-fn passing_only_from(value: Option<&str>) -> bool {
-    !matches!(
-        value
-            .map(|value| value.trim().to_ascii_lowercase())
-            .as_deref(),
-        Some("false" | "0" | "no" | "off")
-    )
-}
-
 /// 注册时随实例写进 Consul `Meta` 的元数据：region / zone 是一等字段（不只是标签），
 /// 发现方按可用区挑实例、运维在 Consul 里查看都读它。
 fn instance_meta(instance: &ServiceInstance) -> serde_json::Map<String, serde_json::Value> {
@@ -602,7 +583,7 @@ impl ConsulBackend {
         service_type: &str,
         tags: Option<&HashMap<String, String>>,
     ) -> Result<Vec<serde_json::Value>, Box<dyn std::error::Error + Send + Sync>> {
-        let passing_only = passing_only_from(self.env.var("CONSUL_PASSING_ONLY").ok().as_deref());
+        let passing_only = self.tuning.passing_only;
 
         let url = format!("{}/v1/health/service/{}", self.consul_url, service_type);
         let mut query_params = vec![];
@@ -792,18 +773,6 @@ async fn instance_from_health_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// 默认只要健康检查通过的实例；只有显式关掉才返回全部。
-    #[test]
-    fn passing_only_is_the_default_and_can_be_disabled_explicitly() {
-        assert!(passing_only_from(None));
-        for enabled in ["true", "1", "TRUE", "", "yes", "unexpected"] {
-            assert!(passing_only_from(Some(enabled)), "{enabled:?}");
-        }
-        for disabled in ["false", "0", "no", "off", " False "] {
-            assert!(!passing_only_from(Some(disabled)), "{disabled:?}");
-        }
-    }
 
     /// region / zone 随注册写进 Meta，发现时读回实例元数据（老实例只有标签时读标签）。
     #[test]

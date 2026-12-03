@@ -5,7 +5,7 @@
 
 use flare_im_server_runtime::discovery::backend::consul::{ConsulAgent, ConsulBackend};
 use flare_im_server_runtime::discovery::{
-    BackendType, DiscoveryBackend, DiscoveryConfig, EnvPrefix, NamespaceConfig, ServiceInstance,
+    BackendType, DiscoveryBackend, DiscoveryConfig, NamespaceConfig, ServiceInstance,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -18,7 +18,7 @@ fn create_consul_config() -> DiscoveryConfig {
     backend_config.insert("service_type".to_string(), json!("test-service"));
 
     DiscoveryConfig {
-        env: EnvPrefix::new("FLARE_TEST"),
+        tuning: Default::default(),
         backend: BackendType::Consul,
         backend_config,
         namespace: Some(NamespaceConfig {

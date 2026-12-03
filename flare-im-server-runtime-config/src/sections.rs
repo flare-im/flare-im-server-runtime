@@ -86,6 +86,9 @@ pub struct Observability {
     pub metrics: Metrics,
     #[serde(default)]
     pub tracing: Tracing,
+    /// 运维只读接口的令牌（32 字节小写十六进制）；不设则不开这个接口。
+    #[serde(default)]
+    pub ops_read_token: Option<crate::Secret>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
@@ -122,6 +125,21 @@ pub struct Registry {
     pub ttl_secs: u64,
     #[serde(default)]
     pub load_balance: LoadBalance,
+    /// 发现结果的本地缓存时长。
+    #[serde(default = "default_discover_cache_ttl")]
+    pub discover_cache_ttl_secs: u64,
+    /// 实例列表的刷新间隔，至少 5 秒。
+    #[serde(default = "default_refresh_interval")]
+    pub refresh_interval_secs: u64,
+    /// 只发现健康检查通过的实例。
+    #[serde(default = "default_true")]
+    pub passing_only: bool,
+    /// consul 用 HTTP `/health` 检查代替 TTL 心跳。
+    #[serde(default)]
+    pub http_check: bool,
+    /// 注册进注册中心的对外地址（容器里设成服务名）；不设用监听地址，`0.0.0.0` 换成环回。
+    #[serde(default)]
+    pub advertise_host: Option<String>,
     #[serde(default, rename = "static")]
     pub static_addresses: BTreeMap<String, BTreeMap<String, Url>>,
 }
@@ -134,7 +152,42 @@ fn default_ttl() -> u64 {
     30
 }
 
+fn default_discover_cache_ttl() -> u64 {
+    15
+}
+
+fn default_refresh_interval() -> u64 {
+    60
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for Registry {
+    fn default() -> Self {
+        Self {
+            mode: RegistryMode::default(),
+            endpoints: Vec::new(),
+            namespace: default_namespace(),
+            ttl_secs: default_ttl(),
+            load_balance: LoadBalance::default(),
+            discover_cache_ttl_secs: default_discover_cache_ttl(),
+            refresh_interval_secs: default_refresh_interval(),
+            passing_only: true,
+            http_check: false,
+            advertise_host: None,
+            static_addresses: BTreeMap::new(),
+        }
+    }
+}
+
 impl Registry {
+    /// 心跳间隔：TTL 的三分之一，至少 1 秒。
+    pub fn heartbeat_secs(&self) -> u64 {
+        (self.ttl_secs / 3).max(1)
+    }
+
     /// 静态地址簿里 `<product>.<svc>` 的地址。
     pub fn static_address(&self, product: &str, service: &str) -> Option<&Url> {
         self.static_addresses.get(product)?.get(service)

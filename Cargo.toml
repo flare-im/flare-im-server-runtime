@@ -146,6 +146,7 @@ full = ["http", "grpc", "discovery", "nats", "kafka", "kv", "postgres", "auth", 
 [dependencies]
 # 内部 crate
 flare-im-server-runtime-base = { workspace = true }
+flare-im-server-runtime-config = { workspace = true }
 flare-im-server-runtime-transport = { workspace = true }
 flare-im-server-runtime-infra = { workspace = true }
 flare-im-server-runtime-messaging = { workspace = true }

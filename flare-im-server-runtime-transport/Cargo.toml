@@ -30,6 +30,7 @@ proto = ["dep:flare-proto"]
 [dependencies]
 # ===== 内部依赖 =====
 flare-im-server-runtime-base = { workspace = true }
+flare-im-server-runtime-config = { workspace = true }
 flare-proto = { workspace = true, optional = true }
 flare-im-server-runtime-infra = { workspace = true }
 flare-im-server-runtime-lifecycle = { workspace = true }

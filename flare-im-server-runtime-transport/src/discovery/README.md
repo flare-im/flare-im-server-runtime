@@ -77,7 +77,7 @@ let instance = ServiceInstance {
 
 // 快速构建：服务注册 + 发现（使用最优默认配置）
 let (registry, discover, _updater) = DiscoveryFactory::register_and_discover(
-    EnvPrefix::new("FLARE_CORE"),
+    &DiscoveryTuning::from_registry(&tree.runtime().registry),
     BackendType::Etcd,
     vec!["http://localhost:2379".to_string()],
     "signaling-online".to_string(),
@@ -123,7 +123,7 @@ let mut backend_config = HashMap::new();
 backend_config.insert("endpoints".to_string(), json!(["http://localhost:2379"]));
 
 let config = DiscoveryConfig {
-    env: EnvPrefix::new("FLARE_CORE"),
+    tuning: DiscoveryTuning::from_registry(&tree.runtime().registry),
     backend: BackendType::Etcd,
     backend_config,
     // ... 其他配置
@@ -168,7 +168,7 @@ use flare_im_server_runtime::discovery::{DiscoveryFactory, BackendType};
 
 // 使用最优默认配置创建服务发现
 let (discover, _updater) = DiscoveryFactory::create_with_defaults(
-    EnvPrefix::new("FLARE_CORE"),
+    &DiscoveryTuning::from_registry(&tree.runtime().registry),
     BackendType::Etcd,
     vec!["http://localhost:2379".to_string()],
     "signaling-online".to_string(),
@@ -195,7 +195,7 @@ backend_config.insert("endpoints".to_string(), json!(["http://localhost:2379"]))
 backend_config.insert("service_type".to_string(), json!("signaling-online"));
 
 let config = DiscoveryConfig {
-    env: EnvPrefix::new("FLARE_CORE"),
+    tuning: DiscoveryTuning::from_registry(&tree.runtime().registry),
     backend: BackendType::Etcd,
     backend_config,
     namespace: None,
@@ -262,7 +262,7 @@ let response = client_with_retry.call(request).await?;
 
 ```rust
 let config = DiscoveryConfig {
-    env: EnvPrefix::new("FLARE_CORE"),
+    tuning: DiscoveryTuning::from_registry(&tree.runtime().registry),
     // ...
     health_check: Some(HealthCheckConfig {
         interval: 10,  // 每 10 秒检查一次
@@ -332,7 +332,7 @@ use flare_im_server_runtime::discovery::{
 };
 
 let config = DiscoveryConfig {
-    env: EnvPrefix::new("FLARE_CORE"),
+    tuning: DiscoveryTuning::from_registry(&tree.runtime().registry),
     backend: BackendType::Etcd,
     backend_config: /* ... */,
     namespace: Some(NamespaceConfig {
@@ -354,7 +354,7 @@ let config = DiscoveryConfig {
 use flare_im_server_runtime::discovery::TagFilter;
 
 let config = DiscoveryConfig {
-    env: EnvPrefix::new("FLARE_CORE"),
+    tuning: DiscoveryTuning::from_registry(&tree.runtime().registry),
     // ...
     tag_filters: vec![
         TagFilter {

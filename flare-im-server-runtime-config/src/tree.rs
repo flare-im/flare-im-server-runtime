@@ -322,6 +322,15 @@ fn check_registry(
             );
         }
     }
+    if registry.refresh_interval_secs < 5 {
+        problems.push("registry.refresh_interval_secs", "at least 5");
+    }
+    if registry.ttl_secs == 0 || registry.discover_cache_ttl_secs == 0 {
+        problems.push(
+            "registry",
+            "ttl_secs and discover_cache_ttl_secs must be positive",
+        );
+    }
     if registry.mode != RegistryMode::Static && registry.endpoints.is_empty() {
         problems.push(
             "registry.endpoints",
