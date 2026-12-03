@@ -68,6 +68,18 @@ impl Problems {
         }
     }
 
+    /// Runs a nested part's [`Validate`](crate::Validate) and records its problems under `prefix`.
+    pub fn nested<T: crate::Validate + ?Sized>(
+        &mut self,
+        prefix: &str,
+        value: &T,
+        cx: &crate::ValidateContext<'_>,
+    ) {
+        let mut inner = Problems::default();
+        value.validate(cx, &mut inner);
+        self.0.extend(inner.prefixed(prefix));
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

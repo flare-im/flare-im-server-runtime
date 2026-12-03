@@ -701,3 +701,70 @@ fn arguments_are_extracted_and_the_rest_kept() {
     .unwrap_err();
     assert_eq!(err.problems.len(), 2, "{err}");
 }
+
+#[test]
+fn a_fixed_resource_name_resolves_only_when_declared() {
+    let dir = Dir::new();
+    dir.file("base.toml", BASE);
+    let tree = load(&dir, args(&dir), &[]).unwrap();
+    let pg = tree
+        .resource(&ResourceRef::<Postgres>::named("conversation"))
+        .unwrap();
+    assert_eq!(pg.url.expose(), "postgres://u:p@db/x");
+    let err = tree
+        .resource(&ResourceRef::<Postgres>::named("migrator"))
+        .err()
+        .unwrap();
+    assert!(
+        messages(&err).contains("resources.postgres.migrator: resource is not declared"),
+        "{err}"
+    );
+}
+
+/// 嵌套部分自己的 `Validate`，问题挂在段路径下。
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Limits {
+    #[serde(default)]
+    burst: u32,
+}
+
+impl Validate for Limits {
+    fn validate(&self, _cx: &ValidateContext<'_>, out: &mut Problems) {
+        if self.burst == 0 {
+            out.push("burst", "must not be 0");
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PushWorker {
+    #[serde(default)]
+    limits: Limits,
+}
+
+impl ServiceSection for PushWorker {
+    const KEY: &'static str = "push_worker";
+}
+
+impl Validate for PushWorker {
+    fn validate(&self, cx: &ValidateContext<'_>, out: &mut Problems) {
+        out.nested("limits", &self.limits, cx);
+    }
+}
+
+#[test]
+fn nested_parts_report_under_their_path() {
+    let dir = Dir::new();
+    dir.file("base.toml", "[services.push_worker.limits]\nburst = 0\n");
+    let tree = load(&dir, args(&dir), &[]).unwrap();
+    let err = tree.service::<PushWorker>().err().unwrap();
+    assert!(
+        messages(&err).contains("services.push_worker.limits.burst: must not be 0"),
+        "{err}"
+    );
+    dir.file("base.toml", "[services.push_worker.limits]\nburst = 4\n");
+    let tree = load(&dir, args(&dir), &[]).unwrap();
+    assert_eq!(tree.service::<PushWorker>().unwrap().limits.burst, 4);
+}

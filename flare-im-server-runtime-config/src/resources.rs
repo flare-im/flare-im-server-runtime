@@ -101,6 +101,15 @@ pub struct ResourceRef<K: ResourceKind> {
 }
 
 impl<K: ResourceKind> ResourceRef<K> {
+    /// A reference fixed by the service rather than read from its section (a one-shot job's
+    /// login, say). `ConfigTree::resource` still reports it when it is not declared.
+    pub fn named(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            kind: PhantomData,
+        }
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }
