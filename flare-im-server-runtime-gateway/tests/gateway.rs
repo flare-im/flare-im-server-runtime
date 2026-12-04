@@ -35,7 +35,7 @@ use flare_im_server_runtime_gateway::{
     errors::GatewayError,
     routes::{INSPECT_SERVICE, InspectionConfig, Routes, descriptor_digest, inspection_channel},
     snapshot::{Snapshot, Versioned},
-    transcode::BytesCodec,
+    transcode::{BytesCodec, encode_json},
 };
 use flare_im_server_runtime_infra::auth::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
@@ -45,6 +45,7 @@ use flare_im_server_runtime_infra::auth::{
 use futures_util::Stream;
 use http::{Request, Response, StatusCode};
 use prost::Message;
+use prost_reflect::{DescriptorPool, DynamicMessage};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio_stream::wrappers::TcpListenerStream;
@@ -81,6 +82,34 @@ fn descriptors() -> &'static [u8] {
 fn routes() -> Routes {
     let bytes = descriptors();
     Routes::load(bytes, descriptor_digest(bytes)).unwrap()
+}
+
+#[test]
+fn protobuf_jstype_preserves_exact_integers_in_json_and_openapi() {
+    let pool = DescriptorPool::decode(descriptors()).unwrap();
+    let result = pool.get_message_by_name("example.v1.Result").unwrap();
+    let cursor = json!({"sequence": u64::MAX.to_string(), "at_ms": 1_800_000_000_000_i64});
+    let data = json!({
+        "watermark": cursor,
+        "pages": [cursor],
+        "checkpoints": {"latest": cursor},
+        "signed_watermarks": [i64::MIN.to_string(), i64::MAX.to_string()],
+    });
+    let message = DynamicMessage::deserialize(result, data.clone()).unwrap();
+    let decoded = encode_json(&message).unwrap();
+    for (name, value) in data.as_object().unwrap() {
+        assert_eq!(&decoded[name], value);
+    }
+
+    let catalog = Catalog::new(&routes(), &[Audience::User]).unwrap();
+    let doc = catalog.openapi();
+    let schemas = &doc["components"]["schemas"];
+    let cursor_fields = &schemas["example.v1.Cursor"]["properties"];
+    assert_eq!(cursor_fields["sequence"]["type"], "string");
+    assert_eq!(cursor_fields["at_ms"]["type"], "integer");
+    let result_fields = &schemas["example.v1.Result"]["properties"];
+    assert_eq!(result_fields["signed_watermarks"]["items"]["type"], "string");
+    assert_eq!(result_fields["signed_count"]["type"], "integer");
 }
 
 #[derive(Clone, PartialEq, Message)]

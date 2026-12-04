@@ -160,17 +160,6 @@ pub const ROUTES: &[CoreAdminRoute] = &[
     write("POST", "/messages/export", MESSAGES_EXPORT),
     read("GET", "/messages/{message_id}", MESSAGES_READ),
     read("GET", "/messages/{message_id}/events", MESSAGES_READ),
-    read("GET", "/conversations", CONVERSATIONS_READ),
-    read(
-        "GET",
-        "/conversations/{conversation_id}",
-        CONVERSATIONS_READ,
-    ),
-    read(
-        "GET",
-        "/conversations/{conversation_id}/participants",
-        CONVERSATIONS_READ,
-    ),
     read("GET", "/users/{user_id}/devices", USERS_READ),
     read("GET", "/users/{user_id}/presence", USERS_READ),
     read("GET", "/users/{user_id}/push-traces", USERS_READ),

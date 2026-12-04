@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::routes::{Binding, Routes, field_at};
-use crate::{context::STAFF_REAUTH_HEADER, transcode::JSON_VALUE};
+use crate::{context::STAFF_REAUTH_HEADER, transcode::{JSON_VALUE, uses_decimal_string}};
 
 #[derive(Serialize)]
 pub struct CatalogEntry {
@@ -280,6 +280,7 @@ fn field_schema(field: &FieldDescriptor, schemas: &mut Map<String, Value>) -> Va
         Kind::Bytes => json!({"type": "string", "contentEncoding": "base64"}),
         Kind::Bool => json!({"type": "boolean"}),
         Kind::Float | Kind::Double => json!({"type": "number"}),
+        _ if uses_decimal_string(field) => json!({"type": "string"}),
         Kind::Int64 | Kind::Sint64 | Kind::Sfixed64 | Kind::Uint64 | Kind::Fixed64 => {
             json!({"type": "integer", "format": "int64"})
         }

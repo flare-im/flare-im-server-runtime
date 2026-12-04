@@ -15,6 +15,15 @@ message Result {
   int64 signed_count = 1;
   uint64 unsigned_count = 2;
   string precise_cursor = 3;
+  Cursor watermark = 4;
+  repeated Cursor pages = 5;
+  map<string, Cursor> checkpoints = 6;
+  repeated sint64 signed_watermarks = 7 [jstype = JS_STRING];
+}
+
+message Cursor {
+  uint64 sequence = 1 [jstype = JS_STRING];
+  int64 at_ms = 2;
 }
 
 service FixtureService {

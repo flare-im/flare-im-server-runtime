@@ -110,7 +110,7 @@ impl GatewayError {
                     .bytes()
                     .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
         });
-        let message = if http.is_server_error() || status.message().is_empty() {
+        let message = if reason.is_none() || http.is_server_error() || status.message().is_empty() {
             http.canonical_reason().unwrap_or(default_reason)
         } else {
             status.message()

@@ -20,7 +20,8 @@ use http::{
     uri::PathAndQuery,
 };
 use prost::Message;
-use prost_reflect::{DynamicMessage, Kind, MessageDescriptor, SerializeOptions};
+use prost_reflect::{DynamicMessage, FieldDescriptor, Kind, MessageDescriptor, ReflectMessage, SerializeOptions};
+use prost_types::field_options::JsType;
 use serde_json::{Map, Value, json};
 use tonic::{
     Request, Status,
@@ -152,12 +153,62 @@ fn insert_field(
 }
 
 pub fn encode_json(message: &DynamicMessage) -> Result<Value, serde_json::Error> {
-    message.serialize_with_options(
+    let mut json = message.serialize_with_options(
         serde_json::value::Serializer,
         &SerializeOptions::new()
             .use_proto_field_name(true)
             .stringify_64_bit_integers(false),
-    )
+    )?;
+    stringify_exact_integers(&message.descriptor(), &mut json);
+    Ok(json)
+}
+
+pub(crate) fn uses_decimal_string(field: &FieldDescriptor) -> bool {
+    matches!(
+        field.kind(),
+        Kind::Int64 | Kind::Sint64 | Kind::Sfixed64 | Kind::Uint64 | Kind::Fixed64
+    ) && field
+        .field_descriptor_proto()
+        .options
+        .as_ref()
+        .is_some_and(|options| options.jstype() == JsType::JsString)
+}
+
+fn stringify_exact_integers(descriptor: &MessageDescriptor, value: &mut Value) {
+    let Some(fields) = value.as_object_mut() else {
+        return;
+    };
+    for (name, value) in fields {
+        let Some(field) = descriptor.get_field_by_name(name) else {
+            continue;
+        };
+        if field.is_list() {
+            if let Some(elements) = value.as_array_mut() {
+                for element in elements {
+                    stringify_field(&field, element);
+                }
+            }
+        } else if field.is_map() {
+            if let Kind::Message(entry) = field.kind()
+                && let Some(value_field) = entry.get_field(2)
+                && let Some(entries) = value.as_object_mut()
+            {
+                for entry in entries.values_mut() {
+                    stringify_field(&value_field, entry);
+                }
+            }
+        } else {
+            stringify_field(&field, value);
+        }
+    }
+}
+
+fn stringify_field(field: &FieldDescriptor, value: &mut Value) {
+    if let Kind::Message(descriptor) = field.kind() {
+        stringify_exact_integers(&descriptor, value);
+    } else if uses_decimal_string(field) && let Value::Number(number) = value {
+        *value = Value::String(number.to_string());
+    }
 }
 
 pub async fn call(
