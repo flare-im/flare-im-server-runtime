@@ -131,6 +131,8 @@ pub(crate) fn is_identity_header(name: &HeaderName) -> bool {
         || name.starts_with("x-forwarded-")
 }
 
+pub(crate) const STAFF_REAUTH_HEADER: &str = "x-flare-staff-reauth";
+
 /// Install on a tonic service whose exposed methods are described by this table.
 /// It reads the URI from the transport and, when applicable, checks the request's
 /// decoded application field before the generated service can invoke a handler.
@@ -249,7 +251,7 @@ impl RpcContextLayer {
         {
             return Err(Status::permission_denied("application scope mismatch"));
         }
-        let admitted = bindings.iter().any(|binding| {
+        let admitted = bindings.iter().find(|binding| {
             let target = app_target(binding);
             let Some(permission) = binding
                 .permission
@@ -262,15 +264,19 @@ impl RpcContextLayer {
             (policy.app_param.is_empty() || target.is_some())
                 && authorize_claims(&policy, claims, target.as_deref()).is_ok()
         });
-        if !admitted {
+        let Some(admitted) = admitted else {
             return Err(Status::permission_denied(
                 "signed context does not authorize this RPC",
             ));
-        }
+        };
         let stripped: Vec<_> = parts
             .headers
             .keys()
-            .filter(|name| is_identity_header(name))
+            .filter(|name| {
+                is_identity_header(name)
+                    && !(name.as_str() == STAFF_REAUTH_HEADER
+                        && admitted.options.staff_reauthentication)
+            })
             .cloned()
             .collect();
         for name in stripped {

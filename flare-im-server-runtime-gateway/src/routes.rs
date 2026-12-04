@@ -151,7 +151,8 @@ impl Routes {
 
     /// Select the gRPC services hosted by this gateway from its verified descriptor set.
     pub fn for_services(mut self, service_names: &[&str]) -> Self {
-        self.bindings.retain(|binding| service_names.contains(&binding.rpc.parent_service().full_name()));
+        self.bindings
+            .retain(|binding| service_names.contains(&binding.rpc.parent_service().full_name()));
         self
     }
 
@@ -205,6 +206,11 @@ fn validate_policy(rpc: &MethodDescriptor, policy: &Route) -> Result<()> {
         audit == Requirement::None
             || (policy.audience() == Audience::Staff && policy.auth() == Auth::Required),
         "the audit reason requires a protected staff route"
+    );
+    ensure!(
+        !policy.staff_reauthentication
+            || (policy.audience() == Audience::Staff && policy.auth() == Auth::Required),
+        "staff reauthentication requires a protected staff route"
     );
     match policy.audience() {
         Audience::User => ensure!(

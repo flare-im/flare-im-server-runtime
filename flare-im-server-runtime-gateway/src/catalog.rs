@@ -6,6 +6,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::routes::{Binding, Routes, field_at};
+use crate::{context::STAFF_REAUTH_HEADER, transcode::JSON_VALUE};
 
 #[derive(Serialize)]
 pub struct CatalogEntry {
@@ -148,6 +149,12 @@ fn operation(
             }}}
         }}
     });
+    if binding.options.staff_reauthentication {
+        parameters.push(
+            json!({"name":STAFF_REAUTH_HEADER,"in":"header","required":false,
+            "schema":{"type":"string","maxLength":8192}}),
+        );
+    }
     let mode = binding.options.response();
     if mode != Response::HttpRedirect {
         let (mime, schema) = match mode {
@@ -285,6 +292,9 @@ fn field_schema(field: &FieldDescriptor, schemas: &mut Map<String, Value>) -> Va
 }
 
 fn message_schema(message: MessageDescriptor, schemas: &mut Map<String, Value>) -> Value {
+    if message.full_name() == JSON_VALUE {
+        return json!({});
+    }
     let name = message.full_name().to_owned();
     let well_known = match name.as_str() {
         "google.protobuf.Timestamp" => Some(json!({"type": "string", "format": "date-time"})),

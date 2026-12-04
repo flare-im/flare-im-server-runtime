@@ -20,9 +20,9 @@ use uuid::Uuid;
 
 use crate::{
     admission::{Budget, Evidence},
-    auth::{AuthProvider, AuthRequest},
+    auth::{AuthProvider, AuthRequest, single_header},
     catalog::Catalog,
-    context::sign_rpc,
+    context::{STAFF_REAUTH_HEADER, sign_rpc},
     errors::GatewayError,
     routes::passthrough::Passthrough,
     routes::{Binding, HEALTH, METRICS, OPENAPI, Routes},
@@ -237,7 +237,7 @@ impl Gateway {
                 )
             })?;
         let message = transcode::decode_request(binding, params, parts.uri.query(), &data)?;
-        let metadata = sign_rpc(
+        let mut metadata = sign_rpc(
             &config.signer,
             &effective,
             identity,
@@ -245,6 +245,29 @@ impl Gateway {
             evidence.audit_reason,
             evidence.idempotency_key,
         )?;
+        if effective.staff_reauthentication
+            && let Some(proof) = single_header(&parts.headers, STAFF_REAUTH_HEADER)?
+        {
+            let mut parts = proof.split('.');
+            if proof.len() > 8192
+                || !(0..3).all(|_| {
+                    parts.next().is_some_and(|part| {
+                        !part.is_empty()
+                            && part
+                                .bytes()
+                                .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+                    })
+                })
+                || parts.next().is_some()
+            {
+                return Err(GatewayError::invalid("INVALID_STAFF_REAUTHENTICATION"));
+            }
+            let mut value: tonic::metadata::MetadataValue<_> = proof
+                .parse()
+                .map_err(|_| GatewayError::invalid("INVALID_STAFF_REAUTHENTICATION"))?;
+            value.set_sensitive(true);
+            metadata.insert(STAFF_REAUTH_HEADER, value);
+        }
         let upstream = &config.upstreams[binding.rpc.parent_service().full_name()];
         transcode::call(binding, upstream.clone(), message, metadata, &parts.headers).await
     }

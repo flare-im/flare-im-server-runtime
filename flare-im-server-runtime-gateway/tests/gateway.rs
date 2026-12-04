@@ -644,6 +644,33 @@ fn staff_fixture(key: &SigningKey, prefix: &str) -> (SignedContextSigner, Signed
     (signer, provider)
 }
 
+#[test]
+fn two_staff_issuer_grants_cannot_share_a_key() {
+    let (_, _, key) = keys(93);
+    let public_key = key
+        .verifying_key()
+        .to_public_key_pem(Default::default())
+        .unwrap();
+    let issuer = |kid: &str, prefix: &str, deployment_scope| Issuer {
+        kid: kid.into(),
+        public_key: public_key.clone(),
+        permission_prefixes: vec![prefix.into()],
+        apps: ["app-a".into()].into(),
+        deployment_scope,
+    };
+    assert!(
+        SignedStaffProvider::new(
+            [
+                issuer("plugins", "plugin:", false),
+                issuer("deployment", "core:", true)
+            ],
+            "management-http",
+            "http_context",
+        )
+        .is_err()
+    );
+}
+
 #[tokio::test]
 async fn permission_template_matches_the_http_path_and_is_rechecked_in_the_rpc() {
     let routes = routes();
@@ -710,7 +737,9 @@ async fn permission_template_matches_the_http_path_and_is_rechecked_in_the_rpc()
 #[tokio::test]
 async fn all_inspection_routes_require_a_staff_grant_and_configuration_is_redacted() {
     let descriptor = flare_grpc_proto::FILE_DESCRIPTOR_SET;
-    let routes = Routes::load(descriptor, descriptor_digest(descriptor)).unwrap().for_services(&[INSPECT_SERVICE]);
+    let routes = Routes::load(descriptor, descriptor_digest(descriptor))
+        .unwrap()
+        .for_services(&[INSPECT_SERVICE]);
     let (signer, verifier, key) = keys(49);
     let (external, provider) = staff_fixture(&key, "core:gateway:");
     let staff_bindings: Vec<_> = routes

@@ -15,6 +15,7 @@ use flare_im_server_runtime_infra::auth::{
     TokenService,
     api_key::{ApiKeyPepper, ApiKeyToken},
     api_key_policy::{ApiKeyGrant, ApiKeyPolicyError},
+    token::public_key_fingerprint,
 };
 use http::{HeaderMap, Method, StatusCode};
 
@@ -194,8 +195,13 @@ impl SignedStaffProvider {
     ) -> Result<Self> {
         let mut keys = KeySet::empty();
         let mut grants = HashMap::new();
+        let mut fingerprints = HashSet::new();
         for issuer in issuers {
             ensure!(!grants.contains_key(&issuer.kid), "duplicate staff issuer");
+            ensure!(
+                fingerprints.insert(public_key_fingerprint(&issuer.public_key)?),
+                "staff issuers must use distinct public keys"
+            );
             ensure!(
                 !issuer.permission_prefixes.is_empty()
                     && issuer

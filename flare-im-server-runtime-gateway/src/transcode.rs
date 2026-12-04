@@ -6,6 +6,7 @@ use axum::{
         sse::{Event, Sse},
     },
 };
+use base64::{Engine, engine::general_purpose::STANDARD};
 use bytes::{Buf, BufMut, Bytes};
 use flare_grpc_proto::{
     flare::gateway::v1::{HttpRedirect, route::Response as Mode},
@@ -19,8 +20,8 @@ use http::{
     uri::PathAndQuery,
 };
 use prost::Message;
-use prost_reflect::{DynamicMessage, Kind, SerializeOptions};
-use serde_json::{Map, Value};
+use prost_reflect::{DynamicMessage, Kind, MessageDescriptor, SerializeOptions};
+use serde_json::{Map, Value, json};
 use tonic::{
     Request, Status,
     client::Grpc,
@@ -87,6 +88,19 @@ pub fn decode_request(
         let field = field_at(descriptor.clone(), name)
             .ok_or_else(|| GatewayError::invalid("UNKNOWN_PATH_FIELD"))?;
         insert_field(&mut input, name, parameter(field.kind(), value)?, false)?;
+    }
+    for (field, value) in &mut input {
+        let target = descriptor
+            .get_field_by_name(field)
+            .or_else(|| descriptor.get_field_by_json_name(field));
+        if let Some(field) = target.filter(|field| !field.is_list() && !field.is_map())
+            && let Kind::Message(ty) = field.kind()
+            && ty.full_name() == JSON_VALUE
+        {
+            let utf8 =
+                serde_json::to_vec(value).map_err(|_| GatewayError::invalid("INVALID_JSON"))?;
+            *value = json!({"utf8": STANDARD.encode(utf8)});
+        }
     }
     DynamicMessage::deserialize(descriptor, Value::Object(input))
         .map_err(|_| GatewayError::invalid("INVALID_PROTO_JSON"))
@@ -273,7 +287,8 @@ async fn stream_response(
 fn json_data(binding: &Binding, payload: Bytes) -> Result<Value, GatewayError> {
     let message =
         DynamicMessage::decode(binding.rpc.output(), payload).map_err(|_| invalid_response())?;
-    let value = encode_json(&message).map_err(|_| invalid_response())?;
+    let mut value = encode_json(&message).map_err(|_| invalid_response())?;
+    decode_json_fields(binding.rpc.output(), &mut value)?;
     if binding.response_body.is_empty() {
         return Ok(value);
     }
@@ -283,6 +298,33 @@ fn json_data(binding: &Binding, payload: Bytes) -> Result<Value, GatewayError> {
         .try_fold(&value, |inner, field| inner.get(field))
         .cloned()
         .unwrap_or(Value::Null))
+}
+
+pub(crate) const JSON_VALUE: &str = "flare.gateway.v1.JsonValue";
+
+fn decode_json_fields(
+    descriptor: MessageDescriptor,
+    value: &mut Value,
+) -> Result<(), GatewayError> {
+    let Some(object) = value.as_object_mut() else {
+        return Ok(());
+    };
+    for (name, value) in object {
+        if let Some(field) = descriptor.get_field_by_name(name)
+            && !field.is_list()
+            && !field.is_map()
+            && let Kind::Message(ty) = field.kind()
+            && ty.full_name() == JSON_VALUE
+        {
+            let data = value
+                .get("utf8")
+                .and_then(Value::as_str)
+                .ok_or_else(invalid_response)?;
+            let bytes = STANDARD.decode(data).map_err(|_| invalid_response())?;
+            *value = serde_json::from_slice(&bytes).map_err(|_| invalid_response())?;
+        }
+    }
+    Ok(())
 }
 
 const REDIRECT_TYPE: &str = "type.googleapis.com/flare.gateway.v1.HttpRedirect";
