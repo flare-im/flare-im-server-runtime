@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::{
     admission::{Budget, Evidence},
-    auth::{AuthProvider, AuthRequest, single_header},
+    auth::{AuthProvider, AuthRequest, ExchangeRequest, single_header},
     catalog::Catalog,
     context::{STAFF_REAUTH_HEADER, sign_rpc},
     errors::GatewayError,
@@ -254,6 +254,13 @@ impl Gateway {
                 )
             })?;
         let message = transcode::decode_request(binding, params, parts.uri.query(), &data)?;
+        let exchange = config.auth.exchange_request(ExchangeRequest {
+            binding,
+            message: &message,
+            identity: &identity,
+            headers: &parts.headers,
+            peer_ip: source_ip,
+        })?;
         let mut metadata = sign_rpc(
             &config.signer,
             &effective,
@@ -285,9 +292,6 @@ impl Gateway {
             value.set_sensitive(true);
             metadata.insert(STAFF_REAUTH_HEADER, value);
         }
-        let exchange = config
-            .auth
-            .exchange_request(binding, &parts.headers, source_ip)?;
         let metadata = exchange_metadata(metadata, exchange)?;
         let upstream = &config.upstreams[binding.rpc.parent_service().full_name()];
         transcode::call(

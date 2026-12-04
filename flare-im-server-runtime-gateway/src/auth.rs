@@ -19,6 +19,7 @@ use flare_im_server_runtime_infra::auth::{
     trusted_proxy::TrustedProxyChain,
 };
 use http::{HeaderMap, Method, StatusCode};
+use prost_reflect::DynamicMessage;
 
 use crate::{context::validate_scope, errors::GatewayError, routes::Binding, snapshot::Snapshot};
 
@@ -31,6 +32,15 @@ pub struct AuthRequest<'a> {
     pub app: Option<&'a str>,
     pub captures: &'a [(String, String)],
     pub source_ip: Option<IpAddr>,
+}
+
+/// A decoded request and the identity just admitted by the provider.
+pub struct ExchangeRequest<'a> {
+    pub binding: &'a Binding,
+    pub message: &'a DynamicMessage,
+    pub identity: &'a SignedContextIdentity,
+    pub headers: &'a HeaderMap,
+    pub peer_ip: Option<IpAddr>,
 }
 
 #[allow(
@@ -48,9 +58,7 @@ pub trait AuthProvider: Send + Sync {
     /// The gateway continues to sign identity and idempotency metadata itself.
     fn exchange_request(
         &self,
-        _binding: &Binding,
-        _headers: &HeaderMap,
-        _peer_ip: Option<IpAddr>,
+        _request: ExchangeRequest<'_>,
     ) -> Result<HeaderMap, GatewayError> {
         Ok(HeaderMap::new())
     }
