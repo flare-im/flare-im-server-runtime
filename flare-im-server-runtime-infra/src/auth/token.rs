@@ -334,11 +334,11 @@ impl SignedContextIdentity {
     pub fn with_session_id(mut self, session_id: impl Into<String>) -> Self {
         self.session_id = Some(session_id.into());
         self
+    }
+
     pub fn with_device_id(mut self, device_id: impl Into<String>) -> Self {
         self.device_id = Some(device_id.into());
         self
-    }
-
     }
 
     /// Staff grant description. The permission is the route's code as the staff gateway
@@ -418,12 +418,12 @@ impl SignedContextIdentity {
             || self.trace_id.as_deref().is_some_and(|id| !valid(id, 128))
             || self
                 .session_id
+                .as_deref()
+                .is_some_and(|id| self.actor_type != SignedActorType::User || !valid(id, 256))
             || self
                 .device_id
                 .as_deref()
                 .is_some_and(|id| self.actor_type != SignedActorType::User || !valid(id, 128))
-                .as_deref()
-                .is_some_and(|id| self.actor_type != SignedActorType::User || !valid(id, 256))
             || self.roles.len() > 32
             || self.roles.iter().any(|role| !valid(role, 128))
             || (self.actor_type == SignedActorType::Guest && !self.roles.is_empty())
