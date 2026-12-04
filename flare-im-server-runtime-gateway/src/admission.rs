@@ -98,7 +98,7 @@ fn limited() -> GatewayError {
     )
 }
 
-pub(crate) struct Evidence {
+pub struct Evidence {
     pub idempotency_key: Option<String>,
     pub audit_reason: Option<String>,
 }

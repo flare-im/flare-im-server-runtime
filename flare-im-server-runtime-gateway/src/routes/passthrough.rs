@@ -20,7 +20,7 @@ use http::{
     HeaderMap, HeaderName, HeaderValue, Method, StatusCode,
     header::{AUTHORIZATION, CONNECTION},
 };
-use percent_encoding::percent_decode_str;
+use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use reqwest::{
     Url,
     dns::{Addrs, Name, Resolve, Resolving},
@@ -28,8 +28,10 @@ use reqwest::{
 use tokio::time::{Instant, timeout};
 
 use crate::{
-    admission::Budget, context::is_identity_header, errors::GatewayError,
-    routes::gateway::hold_permit,
+    admission::Budget,
+    context::is_identity_header,
+    errors::GatewayError,
+    routes::{Template, gateway::hold_permit},
 };
 
 const MAX_CACHE_ENTRIES: usize = 1024;
@@ -59,6 +61,7 @@ pub struct PassthroughRequest<'a> {
     pub audience: Audience,
     pub method: &'a Method,
     pub canonical_path: &'a str,
+    pub path_params: &'a [(String, String)],
     pub headers: &'a HeaderMap,
     pub source_ip: Option<IpAddr>,
 }
@@ -101,6 +104,7 @@ struct CachedToken {
 
 pub struct Passthrough {
     config: PassthroughConfig,
+    template: Option<Template>,
     client: reqwest::Client,
     auth: Arc<dyn PassthroughAuth>,
     issuer: Option<Arc<dyn DelegatedTokenIssuer>>,
@@ -159,6 +163,18 @@ impl Passthrough {
                 "private passthrough upstream requires explicit permission"
             );
         }
+        let template = if config.prefix.contains(['{', '}']) {
+            ensure!(
+                config.audience == Audience::Staff,
+                "only staff routes may capture passthrough path fields"
+            );
+            Some(Template::parse(&format!(
+                "{}/{{__tail=**}}",
+                config.prefix
+            ))?)
+        } else {
+            None
+        };
         let client = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -170,6 +186,7 @@ impl Passthrough {
             .build()?;
         Ok(Self {
             config,
+            template,
             client,
             auth,
             issuer,
@@ -184,6 +201,9 @@ impl Passthrough {
     }
 
     pub fn matches(&self, path: &str) -> bool {
+        if let Some(template) = &self.template {
+            return template.bind(path, self.config.audience).is_some();
+        }
         path.strip_prefix(self.prefix())
             .is_some_and(|tail| tail.is_empty() || tail.starts_with('/'))
     }
@@ -216,13 +236,14 @@ impl Passthrough {
 
     async fn exchange(&self, request: Request) -> Result<Response, GatewayError> {
         let (parts, body) = request.into_parts();
-        let uri = self.resolve_target(&parts.uri)?;
+        let (uri, path_params) = self.resolve_target(&parts.uri)?;
         let identity = self
             .auth
             .authorize(PassthroughRequest {
                 audience: self.config.audience,
                 method: &parts.method,
                 canonical_path: uri.path(),
+                path_params: &path_params,
                 headers: &parts.headers,
                 source_ip: parts
                     .extensions
@@ -247,6 +268,13 @@ impl Passthrough {
             );
         }
         if let Some(signer) = &self.staff_signer {
+            if let Some(reason) = &identity.reason {
+                let encoded = utf8_percent_encode(reason, NON_ALPHANUMERIC).to_string();
+                headers.insert(
+                    "x-audit-reason",
+                    HeaderValue::from_str(&encoded).map_err(|_| denied())?,
+                );
+            }
             let signed = signer
                 .sign_http(&identity, parts.method.as_str(), uri.path())
                 .map_err(|_| unavailable())?;
@@ -284,8 +312,29 @@ impl Passthrough {
         Ok((status, headers, body).into_response())
     }
 
-    fn resolve_target(&self, uri: &http::Uri) -> Result<Url, GatewayError> {
-        let tail = uri.path().strip_prefix(self.prefix()).ok_or_else(denied)?;
+    fn resolve_target(
+        &self,
+        uri: &http::Uri,
+    ) -> Result<(Url, Vec<(String, String)>), GatewayError> {
+        let path = uri.path();
+        let (tail, params) = if let Some(template) = &self.template {
+            let mut params = template
+                .bind(path, self.config.audience)
+                .ok_or_else(denied)?;
+            let matched = template
+                .regex
+                .captures(path)
+                .and_then(|captures| captures.get(template.fields.len()))
+                .ok_or_else(denied)?;
+            // Preserve URL encoding and the slash separating the prefix from its suffix.
+            params.pop();
+            (&path[matched.start() - 1..], params)
+        } else {
+            (
+                path.strip_prefix(self.prefix()).ok_or_else(denied)?,
+                Vec::new(),
+            )
+        };
         if !safe_path(tail) {
             return Err(GatewayError::invalid("INVALID_PASSTHROUGH_PATH"));
         }
@@ -296,7 +345,7 @@ impl Passthrough {
             return Err(denied());
         }
         url.set_query(uri.query());
-        Ok(url)
+        Ok((url, params))
     }
 
     async fn delegated(

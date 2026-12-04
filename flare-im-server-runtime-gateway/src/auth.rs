@@ -29,6 +29,7 @@ pub struct AuthRequest<'a> {
     pub headers: &'a HeaderMap,
     pub request_id: &'a str,
     pub app: Option<&'a str>,
+    pub captures: &'a [(String, String)],
     pub source_ip: Option<IpAddr>,
 }
 

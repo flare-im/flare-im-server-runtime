@@ -230,6 +230,7 @@ impl Gateway {
                     headers: &parts.headers,
                     request_id: &request_id,
                     app: target,
+                    captures: params,
                     source_ip,
                 })
                 .await?
