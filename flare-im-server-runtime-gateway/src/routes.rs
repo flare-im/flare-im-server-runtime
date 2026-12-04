@@ -216,6 +216,10 @@ fn validate_policy(rpc: &MethodDescriptor, policy: &Route) -> Result<()> {
     let audit = Requirement::try_from(policy.audit_reason)?;
     let idempotency = Requirement::try_from(policy.idempotency)?;
     ensure!(
+        idempotency != Requirement::Optional,
+        "choose required or no idempotency"
+    );
+    ensure!(
         policy.kind() == Kind::Command || idempotency == Requirement::None,
         "only commands can require idempotency"
     );

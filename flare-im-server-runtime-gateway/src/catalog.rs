@@ -135,12 +135,13 @@ fn operation(
             schemas,
         );
     }
-    for (header, required) in [
-        ("Idempotency-Key", entry.idempotency_required),
-        ("X-Audit-Reason", entry.audit_reason_required),
+    for (header, requirement) in [
+        ("Idempotency-Key", binding.options.idempotency()),
+        ("X-Audit-Reason", binding.options.audit_reason()),
     ] {
-        if required {
-            parameters.push(json!({"name": header, "in": "header", "required": true, "schema": {"type": "string"}}));
+        if requirement != Requirement::None {
+            parameters.push(json!({"name": header, "in": "header",
+                "required": requirement == Requirement::Required, "schema": {"type": "string"}}));
         }
     }
     let mut responses = json!({
