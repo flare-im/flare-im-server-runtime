@@ -8,7 +8,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use flare_grpc_proto::flare::gateway::v1::route::{Audience, Auth, Kind, Response as ResponseMode, Scope};
+use flare_grpc_proto::flare::gateway::v1::route::{
+    Audience, Auth, Kind, Response as ResponseMode, Scope,
+};
 use flare_im_server_runtime_infra::auth::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, circuit_breaker::Outcome,
 };
@@ -25,7 +27,7 @@ use crate::{
     context::{STAFF_REAUTH_HEADER, sign_rpc},
     errors::GatewayError,
     routes::passthrough::Passthrough,
-    routes::{Binding, HEALTH, METRICS, OPENAPI, Routes},
+    routes::{Binding, HEALTH, METRICS, OPENAPI, Routes, string_at},
     transcode,
 };
 
@@ -255,15 +257,11 @@ where
             captures: params,
             source_ip,
         };
-        let identity = if binding.options.auth() == Auth::Public {
+        let authenticated = if binding.options.auth() == Auth::Public {
             config.auth.admit_public(admission)?;
-            let app = match binding.options.scope() {
-                Scope::App => target.ok_or_else(|| GatewayError::invalid("APP_SCOPE_REQUIRED"))?,
-                _ => "deployment",
-            };
-            SignedContextIdentity::new(SignedActorType::Guest, "anonymous", app, &request_id)
+            None
         } else {
-            config.auth.authenticate(admission).await?
+            Some(config.auth.authenticate(admission).await?)
         };
         let data = to_bytes(body, binding.options.max_body_bytes as usize)
             .await
@@ -274,7 +272,35 @@ where
                     "request body rejected",
                 )
             })?;
-        let message = transcode::decode_request(binding, params, parts.uri.query(), &data)?;
+        let mut message = transcode::decode_request(binding, params, parts.uri.query(), &data)?;
+        let body_app = if target.is_none() && !effective.app_param.is_empty() {
+            let raw = string_at(&message, &effective.app_param)
+                .ok_or_else(|| GatewayError::invalid("APP_SCOPE_REQUIRED"))?;
+            let app = config.auth.admit_public_app(raw).await?;
+            if app.is_empty() {
+                return Err(GatewayError::invalid("APP_SCOPE_REQUIRED"));
+            }
+            message.set_field_by_name(
+                &effective.app_param,
+                prost_reflect::Value::String(app.clone()),
+            );
+            Some(app)
+        } else {
+            None
+        };
+        let target = target.or(body_app.as_deref());
+        let identity = match authenticated {
+            Some(identity) => identity,
+            None => {
+                let app = match effective.scope() {
+                    Scope::App => {
+                        target.ok_or_else(|| GatewayError::invalid("APP_SCOPE_REQUIRED"))?
+                    }
+                    _ => "deployment",
+                };
+                SignedContextIdentity::new(SignedActorType::Guest, "anonymous", app, &request_id)
+            }
+        };
         let exchange = config.auth.exchange_request(ExchangeRequest {
             binding,
             message: &message,

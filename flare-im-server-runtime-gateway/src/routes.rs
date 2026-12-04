@@ -343,9 +343,14 @@ fn build_binding(rpc: MethodDescriptor, options: Route, rule: &HttpRule) -> Resu
         );
     }
     if !options.app_param.is_empty() {
+        let public_body = options.auth() == Auth::Public
+            && options.scope() == Scope::App
+            && method == Method::POST
+            && rule.body == "*"
+            && !options.app_param.contains('.');
         ensure!(
-            template.fields.contains(&options.app_param),
-            "app parameter must be path-bound"
+            template.fields.contains(&options.app_param) || public_body,
+            "app parameter must be path-bound or declared in a public POST body"
         );
         ensure!(
             field_at(rpc.input(), &options.app_param)

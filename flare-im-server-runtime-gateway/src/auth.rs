@@ -59,6 +59,11 @@ pub trait AuthProvider: Send + Sync {
         Ok(())
     }
 
+    /// Confirm and canonicalize a public application target read from a typed request body.
+    async fn admit_public_app(&self, app: String) -> Result<String, GatewayError> {
+        Ok(app)
+    }
+
     /// Construct transport metadata for a credential exchange owned by this provider.
     /// The gateway continues to sign identity and idempotency metadata itself.
     fn exchange_request(
