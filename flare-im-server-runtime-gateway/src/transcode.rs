@@ -90,20 +90,9 @@ pub fn decode_request(
             .ok_or_else(|| GatewayError::invalid("UNKNOWN_PATH_FIELD"))?;
         insert_field(&mut input, name, parameter(field.kind(), value)?, false)?;
     }
-    for (field, value) in &mut input {
-        let target = descriptor
-            .get_field_by_name(field)
-            .or_else(|| descriptor.get_field_by_json_name(field));
-        if let Some(field) = target.filter(|field| !field.is_list() && !field.is_map())
-            && let Kind::Message(ty) = field.kind()
-            && ty.full_name() == JSON_VALUE
-        {
-            let utf8 =
-                serde_json::to_vec(value).map_err(|_| GatewayError::invalid("INVALID_JSON"))?;
-            *value = json!({"utf8": STANDARD.encode(utf8)});
-        }
-    }
-    DynamicMessage::deserialize(descriptor, Value::Object(input))
+    let mut input = Value::Object(input);
+    visit_json_fields(&descriptor, &mut input, encode_extension_value)?;
+    DynamicMessage::deserialize(descriptor, input)
         .map_err(|_| GatewayError::invalid("INVALID_PROTO_JSON"))
 }
 
@@ -344,7 +333,7 @@ fn json_data(binding: &Binding, payload: Bytes) -> Result<Value, GatewayError> {
     let message =
         DynamicMessage::decode(binding.rpc.output(), payload).map_err(|_| invalid_response())?;
     let mut value = encode_json(&message).map_err(|_| invalid_response())?;
-    decode_json_fields(binding.rpc.output(), &mut value)?;
+    visit_json_fields(&binding.rpc.output(), &mut value, decode_extension_value)?;
     if binding.response_body.is_empty() {
         return Ok(value);
     }
@@ -380,28 +369,69 @@ fn project_json(descriptor: MessageDescriptor, value: &Value, path: &str) -> Val
 
 pub(crate) const JSON_VALUE: &str = "flare.gateway.v1.JsonValue";
 
-fn decode_json_fields(
-    descriptor: MessageDescriptor,
+fn visit_json_fields(
+    descriptor: &MessageDescriptor,
     value: &mut Value,
+    convert: fn(&mut Value) -> Result<(), GatewayError>,
 ) -> Result<(), GatewayError> {
+    if descriptor.full_name() == JSON_VALUE {
+        return convert(value);
+    }
     let Some(object) = value.as_object_mut() else {
         return Ok(());
     };
     for (name, value) in object {
-        if let Some(field) = descriptor.get_field_by_name(name)
-            && !field.is_list()
-            && !field.is_map()
+        let field = descriptor
+            .get_field_by_name(name)
+            .or_else(|| descriptor.get_field_by_json_name(name));
+        if let Some(field) = field
             && let Kind::Message(ty) = field.kind()
-            && ty.full_name() == JSON_VALUE
         {
-            let data = value
-                .get("utf8")
-                .and_then(Value::as_str)
-                .ok_or_else(invalid_response)?;
-            let bytes = STANDARD.decode(data).map_err(|_| invalid_response())?;
-            *value = serde_json::from_slice(&bytes).map_err(|_| invalid_response())?;
+            visit_message_values(&field, &ty, value, convert)?;
         }
     }
+    Ok(())
+}
+
+fn visit_message_values(
+    field: &FieldDescriptor,
+    ty: &MessageDescriptor,
+    value: &mut Value,
+    convert: fn(&mut Value) -> Result<(), GatewayError>,
+) -> Result<(), GatewayError> {
+    if field.is_map() {
+        if let Kind::Message(entry) = ty.map_entry_value_field().kind()
+            && let Some(values) = value.as_object_mut()
+        {
+            for value in values.values_mut() {
+                visit_json_fields(&entry, value, convert)?;
+            }
+        }
+    } else if field.is_list() {
+        if let Some(values) = value.as_array_mut() {
+            for value in values {
+                visit_json_fields(ty, value, convert)?;
+            }
+        }
+    } else {
+        visit_json_fields(ty, value, convert)?;
+    }
+    Ok(())
+}
+
+fn encode_extension_value(value: &mut Value) -> Result<(), GatewayError> {
+    let utf8 = serde_json::to_vec(value).map_err(|_| GatewayError::invalid("INVALID_JSON"))?;
+    *value = json!({"utf8": STANDARD.encode(utf8)});
+    Ok(())
+}
+
+fn decode_extension_value(value: &mut Value) -> Result<(), GatewayError> {
+    let data = value
+        .get("utf8")
+        .and_then(Value::as_str)
+        .ok_or_else(invalid_response)?;
+    let bytes = STANDARD.decode(data).map_err(|_| invalid_response())?;
+    *value = serde_json::from_slice(&bytes).map_err(|_| invalid_response())?;
     Ok(())
 }
 
