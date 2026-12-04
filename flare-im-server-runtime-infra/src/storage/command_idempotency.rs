@@ -49,21 +49,7 @@ pub async fn run<E>(
         .ok()
         .filter(|ttl| *ttl > 0)
         .ok_or(CommandError::InvalidKey)?;
-    let key_fields = [
-        key.app_id,
-        key.actor_kind,
-        key.actor_id,
-        key.operation,
-        key.request_key,
-    ];
-    if key_fields.iter().any(|field| {
-        field.is_empty()
-            || field.len() > 256
-            || field.trim() != *field
-            || field.chars().any(char::is_control)
-    }) || key.app_id == "*"
-        || key.request_key.len() > 128
-    {
+    if !valid_key(&key) {
         return Err(CommandError::InvalidKey);
     }
     let mut tx = pool.begin().await?;
@@ -116,6 +102,57 @@ pub async fn run<E>(
         payload,
         replayed: false,
     })
+}
+
+/// Read a completed, live receipt before preparing the command's external inputs.
+pub async fn replay<E>(
+    pool: &PgPool,
+    key: CommandKey<'_>,
+    fingerprint: [u8; 32],
+) -> Result<Option<Vec<u8>>, CommandError<E>> {
+    if !valid_key(&key) {
+        return Err(CommandError::InvalidKey);
+    }
+    let row = sqlx::query_as::<_, (Vec<u8>, Option<Vec<u8>>)>(
+        "SELECT fingerprint, outcome FROM command_idempotency
+         WHERE app_id=$1 AND actor_kind=$2 AND actor_id=$3 AND operation=$4 AND request_key=$5
+           AND expires_at > clock_timestamp()",
+    )
+    .bind(key.app_id)
+    .bind(key.actor_kind)
+    .bind(key.actor_id)
+    .bind(key.operation)
+    .bind(key.request_key)
+    .fetch_optional(pool)
+    .await?;
+    let Some((stored, outcome)) = row else {
+        return Ok(None);
+    };
+    if stored != fingerprint {
+        return Err(CommandError::Conflict);
+    }
+    outcome.map(Some).ok_or(CommandError::IncompleteReceipt)
+}
+
+fn valid_key(key: &CommandKey<'_>) -> bool {
+    let key_fields = [
+        key.app_id,
+        key.actor_kind,
+        key.actor_id,
+        key.operation,
+        key.request_key,
+    ];
+    if key_fields.iter().any(|field| {
+        field.is_empty()
+            || field.len() > 256
+            || field.trim() != *field
+            || field.chars().any(char::is_control)
+    }) || key.app_id == "*"
+        || key.request_key.len() > 128
+    {
+        return false;
+    }
+    true
 }
 
 fn bind_key<'a>(
