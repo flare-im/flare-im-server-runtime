@@ -196,7 +196,11 @@ impl Gateway {
             .find(|(field, _)| field == &binding.options.app_param)
             .map(|(_, app)| app.as_str());
         let request_id = Uuid::new_v4().to_string();
-        let evidence = Evidence::read(&parts.headers, &binding.options)?;
+        let mut effective = binding.options.clone();
+        effective.permission = binding
+            .permission_for(params)
+            .ok_or_else(|| GatewayError::invalid("INVALID_PERMISSION_TARGET"))?;
+        let evidence = Evidence::read(&parts.headers, &effective)?;
         let identity = if binding.options.auth() == Auth::Public {
             let app = match binding.options.scope() {
                 Scope::App => target.ok_or_else(|| GatewayError::invalid("APP_SCOPE_REQUIRED"))?,
@@ -207,7 +211,7 @@ impl Gateway {
             config
                 .auth
                 .authenticate(AuthRequest {
-                    options: &binding.options,
+                    options: &effective,
                     method: &parts.method,
                     path: parts.uri.path(),
                     headers: &parts.headers,
@@ -232,7 +236,7 @@ impl Gateway {
         let message = transcode::decode_request(binding, params, parts.uri.query(), &data)?;
         let metadata = sign_rpc(
             &config.signer,
-            binding,
+            &effective,
             identity,
             target,
             evidence.audit_reason,

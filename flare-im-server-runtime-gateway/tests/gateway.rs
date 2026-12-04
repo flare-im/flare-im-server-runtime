@@ -23,7 +23,7 @@ use ed25519_dalek::{
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
 use flare_grpc_proto::{
-    flare::gateway::v1::{HttpRedirect, route::Audience},
+    flare::gateway::v1::{GatewayUpstream, HttpRedirect, route::Audience},
     google::api::HttpBody,
 };
 use flare_im_server_runtime_gateway::{
@@ -33,7 +33,7 @@ use flare_im_server_runtime_gateway::{
     catalog::Catalog,
     context::RpcContextLayer,
     errors::GatewayError,
-    routes::{Routes, descriptor_digest},
+    routes::{INSPECT_SERVICE, InspectionConfig, Routes, descriptor_digest, inspection_channel},
     snapshot::{Snapshot, Versioned},
     transcode::BytesCodec,
 };
@@ -136,7 +136,7 @@ impl Service<Request<tonic::body::Body>> for FixtureService {
         Box::pin(async move {
             let mut grpc = Grpc::new(BytesCodec);
             Ok(match request.uri().path() {
-                GET_RPC => grpc.unary(Get, request).await,
+                GET_RPC | "/example.v1.FixtureService/GetDynamic" => grpc.unary(Get, request).await,
                 "/example.v1.FixtureService/Download" => {
                     grpc.server_streaming(StreamReply::Download, request).await
                 }
@@ -616,4 +616,154 @@ async fn staff_passthrough_signature_is_bound_to_rewritten_http_target_and_regis
         .0,
         StatusCode::UNAUTHORIZED
     );
+}
+
+fn staff_fixture(key: &SigningKey, prefix: &str) -> (SignedContextSigner, SignedStaffProvider) {
+    let signer =
+        SignedContextSigner::from_private_key(&key.to_pkcs8_pem(Default::default()).unwrap())
+            .unwrap()
+            .with_kid("staff-fixture")
+            .unwrap()
+            .with_scope("management-http", "http_context")
+            .unwrap();
+    let provider = SignedStaffProvider::new(
+        [Issuer {
+            kid: "staff-fixture".into(),
+            public_key: key
+                .verifying_key()
+                .to_public_key_pem(Default::default())
+                .unwrap(),
+            permission_prefixes: vec![prefix.to_owned()],
+            apps: ["app-a".to_owned()].into_iter().collect(),
+            deployment_scope: false,
+        }],
+        "management-http",
+        "http_context",
+    )
+    .unwrap();
+    (signer, provider)
+}
+
+#[tokio::test]
+async fn permission_template_matches_the_http_path_and_is_rechecked_in_the_rpc() {
+    let routes = routes();
+    let (signer, verifier, key) = keys(48);
+    let (external, provider) = staff_fixture(&key, "resource:");
+    let rpc_signer = signer.clone();
+    let channel = serve(&routes, verifier).await;
+    let router = Gateway::new(
+        routes,
+        HashMap::from([(Audience::Staff, audience(provider, signer, channel.clone()))]),
+        vec![],
+    )
+    .unwrap()
+    .router();
+    let target = "/admin/v1/apps/app-a/resources/one";
+    let grant = |permission: &str| {
+        SignedContextIdentity::new(SignedActorType::Staff, "staff", "app-a", "req")
+            .with_staff_grant(None, Some(permission.into()), 1)
+    };
+    let valid = external
+        .sign_http(&grant("resource:one:read"), "GET", target)
+        .unwrap();
+    assert_eq!(
+        http(&router, target, &[("x-flare-ctx", &valid)]).await.0,
+        StatusCode::OK
+    );
+    let wrong = external
+        .sign_http(&grant("resource:two:read"), "GET", target)
+        .unwrap();
+    assert_eq!(
+        http(&router, target, &[("x-flare-ctx", &wrong)]).await.0,
+        StatusCode::FORBIDDEN
+    );
+
+    let mut request = tonic::Request::new(Bytes::from(
+        GetRequest {
+            app_id: "app-a".into(),
+            item_id: "two".into(),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+    ));
+    request.metadata_mut().insert(
+        "x-flare-ctx",
+        rpc_signer
+            .sign(&grant("resource:one:read"))
+            .unwrap()
+            .parse()
+            .unwrap(),
+    );
+    let mut client = tonic::client::Grpc::new(channel);
+    client.ready().await.unwrap();
+    let error = client
+        .unary(
+            request,
+            "/example.v1.FixtureService/GetDynamic".parse().unwrap(),
+            BytesCodec,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), tonic::Code::PermissionDenied);
+}
+
+#[tokio::test]
+async fn all_inspection_routes_require_a_staff_grant_and_configuration_is_redacted() {
+    let descriptor = flare_grpc_proto::FILE_DESCRIPTOR_SET;
+    let routes = Routes::load(descriptor, descriptor_digest(descriptor)).unwrap();
+    let (signer, verifier, key) = keys(49);
+    let (external, provider) = staff_fixture(&key, "core:gateway:");
+    let staff_bindings: Vec<_> = routes
+        .bindings()
+        .iter()
+        .filter(|binding| binding.rpc.parent_service().full_name() == INSPECT_SERVICE)
+        .map(|binding| binding.path.clone())
+        .collect();
+    assert_eq!(staff_bindings.len(), 6);
+    let target = inspection_channel(
+        &routes,
+        InspectionConfig {
+            service: "fixture",
+            listen: "127.0.0.1:50051".parse().unwrap(),
+            request_timeout_secs: 2,
+            max_body_size: 1024,
+            issuer_count: 1,
+        },
+        [GatewayUpstream {
+            name: "fixture".into(),
+            route: "example.v1".into(),
+            static_fallback: Some("https://user:secret@fixture.invalid/?token=very-secret".into()),
+            ..Default::default()
+        }],
+        verifier,
+    );
+    let mut staff = audience(provider, signer, target.clone());
+    let budget = staff.budgets.remove("reads").unwrap();
+    staff.budgets.insert("inspection".into(), budget);
+    staff.upstreams = HashMap::from([(INSPECT_SERVICE.to_owned(), target)]);
+    let router = Gateway::new(routes, HashMap::from([(Audience::Staff, staff)]), vec![])
+        .unwrap()
+        .router();
+    for path in staff_bindings {
+        assert_eq!(http(&router, &path, &[]).await.0, StatusCode::UNAUTHORIZED);
+        let grant = |permission: &str| {
+            SignedContextIdentity::new(SignedActorType::Staff, "staff", "app-a", "req")
+                .with_staff_grant(None, Some(permission.into()), 1)
+        };
+        let denied = external
+            .sign_http(&grant("core:gateway:write"), "GET", &path)
+            .unwrap();
+        assert_eq!(
+            http(&router, &path, &[("x-flare-ctx", &denied)]).await.0,
+            StatusCode::FORBIDDEN
+        );
+        let allowed = external
+            .sign_http(&grant("core:gateway:read"), "GET", &path)
+            .unwrap();
+        let (code, _, body) = http(&router, &path, &[("x-flare-ctx", &allowed)]).await;
+        assert_eq!(code, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        let response: Value = serde_json::from_slice(&body).unwrap();
+        assert!(response["data"].is_object());
+        assert!(!String::from_utf8_lossy(&body).contains("secret"));
+    }
 }

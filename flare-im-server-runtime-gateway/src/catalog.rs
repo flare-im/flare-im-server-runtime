@@ -68,7 +68,7 @@ impl Catalog {
                 audit_reason_required: options.audit_reason() == Requirement::Required,
                 idempotency_required: options.idempotency() == Requirement::Required,
             };
-            if !entry.permission.is_empty() {
+            if !entry.permission.is_empty() && !binding.permission.is_template() {
                 permissions.insert(entry.permission.clone());
             }
             let path = openapi_path(&binding.path);
@@ -151,12 +151,19 @@ fn operation(
     let mode = binding.options.response();
     if mode != Response::HttpRedirect {
         let (mime, schema) = match mode {
-            Response::Json => {
+            Response::Json | Response::ApiJson => {
                 let output = binding.rpc.output();
                 let schema = if let Some(field) = field_at(output.clone(), &binding.response_body) {
                     field_schema(&field, schemas)
                 } else {
                     message_schema(output, schemas)
+                };
+                let schema = if mode == Response::ApiJson {
+                    json!({"type":"object","required":["code","data"],"properties":{
+                        "code": {"type":"integer","const":0}, "data": schema
+                    }})
+                } else {
+                    schema
                 };
                 ("application/json", schema)
             }

@@ -36,6 +36,15 @@ service FixtureService {
     };
   }
 
+  rpc GetDynamic(GetRequest) returns (Result) {
+    option (flare.gateway.v1.route) = {
+      audience: AUDIENCE_STAFF auth: AUTH_REQUIRED scope: SCOPE_APP
+      permission: "resource:{item_id}:read" kind: KIND_QUERY budget: "reads"
+      timeout_ms: 2000 max_body_bytes: 1024 app_param: "app_id"
+      http: { get: "/admin/v1/apps/{app_id}/resources/{item_id}" }
+    };
+  }
+
   rpc Download(GetRequest) returns (stream google.api.HttpBody) {
     option (flare.gateway.v1.route) = {
       audience: AUDIENCE_USER auth: AUTH_REQUIRED scope: SCOPE_APP

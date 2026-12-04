@@ -11,6 +11,7 @@ use flare_grpc_proto::{
     flare::gateway::v1::{HttpRedirect, route::Response as Mode},
     google::api::HttpBody,
 };
+use flare_im_server_runtime_transport::http::response::ApiResponse;
 use futures_util::StreamExt;
 use http::{
     HeaderMap, HeaderValue, StatusCode,
@@ -189,6 +190,7 @@ fn unary_response(
     }
     let mut response = match binding.options.response() {
         Mode::Json => Json(json_data(binding, data)?).into_response(),
+        Mode::ApiJson => Json(ApiResponse::success(json_data(binding, data)?)).into_response(),
         Mode::HttpBody => {
             let body = HttpBody::decode(data).map_err(|_| invalid_response())?;
             binary_response(&body.content_type, Body::from(body.data))?

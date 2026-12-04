@@ -1,7 +1,9 @@
 mod gateway;
+mod inspect;
 pub mod passthrough;
 
 pub use gateway::{AudienceConfig, Gateway, metrics_router};
+pub use inspect::{INSPECT_SERVICE, InspectionConfig, inspection_channel};
 
 use std::{collections::HashSet, time::Duration};
 
@@ -32,11 +34,22 @@ pub struct Binding {
     pub options: Route,
     pub rpc: MethodDescriptor,
     pub(crate) template: Template,
+    pub(crate) permission: PermissionPattern,
 }
 
 impl Binding {
     pub fn rpc_path(&self) -> String {
         rpc_path(&self.rpc)
+    }
+
+    /// Resolve a declared permission against the validated HTTP captures.
+    pub fn permission_for(&self, captures: &[(String, String)]) -> Option<String> {
+        self.permission.resolve(|name| {
+            captures
+                .iter()
+                .find(|(field, _)| field == name)
+                .map(|(_, value)| value.clone())
+        })
     }
 
     pub fn deadline(&self) -> Duration {
@@ -205,14 +218,6 @@ fn validate_policy(rpc: &MethodDescriptor, policy: &Route) -> Result<()> {
         Audience::Unspecified => unreachable!("validated above"),
     }
     ensure!(
-        policy.permission.len() <= 128
-            && policy
-                .permission
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b".:_-".contains(&byte)),
-        "invalid route permission"
-    );
-    ensure!(
         policy.scope() != Scope::Deployment || policy.app_param.is_empty(),
         "deployment routes cannot bind an application parameter"
     );
@@ -306,11 +311,14 @@ fn build_binding(rpc: MethodDescriptor, options: Route, rule: &HttpRule) -> Resu
     }
     if !rule.response_body.is_empty() {
         ensure!(
-            matches!(options.response(), Response::Json | Response::Sse)
-                && field_at(rpc.output(), &rule.response_body).is_some(),
+            matches!(
+                options.response(),
+                Response::Json | Response::ApiJson | Response::Sse
+            ) && field_at(rpc.output(), &rule.response_body).is_some(),
             "invalid response body field"
         );
     }
+    let permission = PermissionPattern::parse(&options, &rpc, &template)?;
     Ok(Binding {
         method,
         path: path.clone(),
@@ -319,7 +327,90 @@ fn build_binding(rpc: MethodDescriptor, options: Route, rule: &HttpRule) -> Resu
         options,
         rpc,
         template,
+        permission,
     })
+}
+
+#[derive(Clone)]
+pub(crate) enum PermissionPattern {
+    Literal(String),
+    Template(Vec<PermissionSegment>),
+}
+
+#[derive(Clone)]
+pub(crate) enum PermissionSegment {
+    Literal(String),
+    Field(String),
+}
+
+impl PermissionPattern {
+    fn parse(policy: &Route, rpc: &MethodDescriptor, template: &Template) -> Result<Self> {
+        ensure!(policy.permission.len() <= 128, "permission too long");
+        if !policy.permission.contains(['{', '}']) {
+            ensure!(
+                policy
+                    .permission
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b".:_-".contains(&byte)),
+                "invalid route permission"
+            );
+            return Ok(Self::Literal(policy.permission.clone()));
+        }
+        let mut segments = Vec::new();
+        for segment in policy.permission.split(':') {
+            let part = if let Some(name) = segment
+                .strip_prefix('{')
+                .and_then(|part| part.strip_suffix('}'))
+            {
+                ensure!(
+                    policy.audience() == Audience::Staff
+                        && template.fields.iter().any(|field| field == name)
+                        && field_at(rpc.input(), name)
+                            .is_some_and(|field| field.kind() == ProtoKind::String),
+                    "permission template field must be a staff string path binding"
+                );
+                PermissionSegment::Field(name.to_owned())
+            } else {
+                ensure!(
+                    valid_permission_segment(segment),
+                    "invalid permission segment"
+                );
+                PermissionSegment::Literal(segment.to_owned())
+            };
+            segments.push(part);
+        }
+        Ok(Self::Template(segments))
+    }
+
+    pub(crate) fn is_template(&self) -> bool {
+        matches!(self, Self::Template(_))
+    }
+
+    pub(crate) fn resolve(&self, mut get: impl FnMut(&str) -> Option<String>) -> Option<String> {
+        let segments = match self {
+            Self::Literal(value) => return Some(value.clone()),
+            Self::Template(segments) => segments,
+        };
+        let mut parts = Vec::with_capacity(segments.len());
+        for segment in segments {
+            let value = match segment {
+                PermissionSegment::Literal(value) => value.clone(),
+                PermissionSegment::Field(name) => {
+                    get(name).filter(|value| valid_permission_segment(value))?
+                }
+            };
+            parts.push(value);
+        }
+        let permission = parts.join(":");
+        (permission.len() <= 128).then_some(permission)
+    }
+}
+
+fn valid_permission_segment(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
 }
 
 pub(crate) fn field_at(

@@ -65,14 +65,14 @@ pub(crate) fn validate_scope(
 
 pub(crate) fn sign_rpc(
     signer: &SignedContextSigner,
-    binding: &Binding,
+    policy: &Route,
     mut identity: SignedContextIdentity,
     target_app: Option<&str>,
     reason: Option<String>,
     key: Option<String>,
 ) -> Result<MetadataMap, GatewayError> {
     validate_scope(
-        &binding.options,
+        policy,
         identity.actor_type,
         &identity.app_id,
         target_app,
@@ -84,8 +84,7 @@ pub(crate) fn sign_rpc(
     )
     .map_err(GatewayError::from_rpc)?;
     if identity.actor_type == SignedActorType::Staff {
-        identity.permission =
-            (!binding.options.permission.is_empty()).then(|| binding.options.permission.clone());
+        identity.permission = (!policy.permission.is_empty()).then(|| policy.permission.clone());
         if let Some(signed) = &identity.reason {
             if reason.as_ref().is_some_and(|reason| reason != signed) {
                 return Err(GatewayError::invalid("AUDIT_REASON_MISMATCH"));
@@ -93,7 +92,7 @@ pub(crate) fn sign_rpc(
         } else {
             identity.reason = reason;
         }
-        if binding.options.audit_reason() == Requirement::Required && identity.reason.is_none() {
+        if policy.audit_reason() == Requirement::Required && identity.reason.is_none() {
             return Err(GatewayError::invalid("AUDIT_REASON_REQUIRED"));
         }
     }
@@ -222,10 +221,9 @@ impl RpcContextLayer {
             .get_data::<VerifiedContext>()
             .and_then(VerifiedContext::claims)
             .ok_or_else(|| Status::unauthenticated("signed context required"))?;
-        let input = if bindings
-            .iter()
-            .any(|binding| !binding.options.app_param.is_empty())
-        {
+        let input = if bindings.iter().any(|binding| {
+            !binding.options.app_param.is_empty() || binding.permission.is_template()
+        }) {
             let bytes = to_bytes(
                 axum::body::Body::new(body),
                 self.max_message_bytes.saturating_add(5),
@@ -253,8 +251,16 @@ impl RpcContextLayer {
         }
         let admitted = bindings.iter().any(|binding| {
             let target = app_target(binding);
-            (binding.options.app_param.is_empty() || target.is_some())
-                && authorize_claims(&binding.options, claims, target.as_deref()).is_ok()
+            let Some(permission) = binding
+                .permission
+                .resolve(|name| input.as_ref().and_then(|input| string_at(input, name)))
+            else {
+                return false;
+            };
+            let mut policy = binding.options.clone();
+            policy.permission = permission;
+            (policy.app_param.is_empty() || target.is_some())
+                && authorize_claims(&policy, claims, target.as_deref()).is_ok()
         });
         if !admitted {
             return Err(Status::permission_denied(
