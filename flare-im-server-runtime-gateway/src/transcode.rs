@@ -348,12 +348,34 @@ fn json_data(binding: &Binding, payload: Bytes) -> Result<Value, GatewayError> {
     if binding.response_body.is_empty() {
         return Ok(value);
     }
-    Ok(binding
-        .response_body
-        .split('.')
-        .try_fold(&value, |inner, field| inner.get(field))
-        .cloned()
-        .unwrap_or(Value::Null))
+    Ok(project_json(
+        binding.rpc.output(),
+        &value,
+        &binding.response_body,
+    ))
+}
+
+fn project_json(descriptor: MessageDescriptor, value: &Value, path: &str) -> Value {
+    let parent = match path.rsplit_once('.') {
+        Some((prefix, _)) => prefix
+            .split('.')
+            .try_fold(value, |inner, field| inner.get(field)),
+        None => Some(value),
+    };
+    let Some(parent) = parent else {
+        return Value::Null;
+    };
+    let leaf = path.rsplit('.').next().unwrap_or(path);
+    if let Some(value) = parent.get(leaf) {
+        return value.clone();
+    }
+    // Protobuf JSON omits unset collections. An explicitly projected
+    // collection still has the array or object shape declared in OpenAPI.
+    match field_at(descriptor, path) {
+        Some(field) if field.is_list() => Value::Array(Vec::new()),
+        Some(field) if field.is_map() => Value::Object(Map::new()),
+        _ => Value::Null,
+    }
 }
 
 pub(crate) const JSON_VALUE: &str = "flare.gateway.v1.JsonValue";
@@ -518,6 +540,43 @@ impl Decoder for BytesCodec {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projected_collections_keep_their_shape_when_empty() {
+        let pool =
+            prost_reflect::DescriptorPool::decode(flare_grpc_proto::FILE_DESCRIPTOR_SET).unwrap();
+        let file = pool
+            .get_message_by_name("google.protobuf.FileDescriptorProto")
+            .unwrap();
+        assert_eq!(
+            project_json(file.clone(), &json!({}), "dependency"),
+            json!([])
+        );
+        assert_eq!(
+            project_json(
+                file.clone(),
+                &json!({"dependency":["other.proto"]}),
+                "dependency"
+            ),
+            json!(["other.proto"])
+        );
+        assert_eq!(
+            project_json(
+                file.clone(),
+                &json!({"source_code_info":{}}),
+                "source_code_info.location"
+            ),
+            json!([])
+        );
+        assert_eq!(
+            project_json(file, &json!({}), "source_code_info.location"),
+            Value::Null
+        );
+        let object = prost_reflect::DescriptorPool::global()
+            .get_message_by_name("google.protobuf.Struct")
+            .unwrap();
+        assert_eq!(project_json(object, &json!({}), "fields"), json!({}));
+    }
 
     #[test]
     fn redirects_allow_absolute_http_and_same_origin_paths_without_credentials() {
