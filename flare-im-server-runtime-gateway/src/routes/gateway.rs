@@ -164,7 +164,7 @@ impl Gateway {
         .await;
         let result = match response {
             Ok(Ok(mut response)) => {
-                if binding.options.audience() == Audience::Staff {
+                if binding.options.audience() == Audience::Staff || binding.options.auth() == Auth::Public {
                     response.headers_mut().insert(
                         http::header::CACHE_CONTROL,
                         http::HeaderValue::from_static("no-store"),

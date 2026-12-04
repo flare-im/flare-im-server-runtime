@@ -19,6 +19,7 @@ use super::key_set::{
     KeySet, LEGACY_KID, valid_kid,
 };
 use super::store::TokenStore;
+pub mod application;
 
 mod context_wire;
 
@@ -287,6 +288,8 @@ pub struct SignedContextIdentity {
     pub perm_version: Option<u64>,
     /// Trace id of the originating request, for log correlation only; never identity.
     pub trace_id: Option<String>,
+    /// Device bound to the original user's verified credential.
+    pub device_id: Option<String>,
     /// Authenticated User login session; never taken from untrusted metadata.
     pub session_id: Option<String>,
     /// Staff only: the reason the staff member stated for this request (`x-audit-reason`, decoded),
@@ -314,6 +317,7 @@ impl SignedContextIdentity {
             tenant_scope: None,
             permission: None,
             perm_version: None,
+            device_id: None,
             trace_id: None,
             session_id: None,
             reason: None,
@@ -330,6 +334,11 @@ impl SignedContextIdentity {
     pub fn with_session_id(mut self, session_id: impl Into<String>) -> Self {
         self.session_id = Some(session_id.into());
         self
+    pub fn with_device_id(mut self, device_id: impl Into<String>) -> Self {
+        self.device_id = Some(device_id.into());
+        self
+    }
+
     }
 
     /// Staff grant description. The permission is the route's code as the staff gateway
@@ -409,6 +418,10 @@ impl SignedContextIdentity {
             || self.trace_id.as_deref().is_some_and(|id| !valid(id, 128))
             || self
                 .session_id
+            || self
+                .device_id
+                .as_deref()
+                .is_some_and(|id| self.actor_type != SignedActorType::User || !valid(id, 128))
                 .as_deref()
                 .is_some_and(|id| self.actor_type != SignedActorType::User || !valid(id, 256))
             || self.roles.len() > 32
@@ -454,6 +467,8 @@ pub struct SignedContextClaims {
     pub trace_id: Option<String>,
     /// Authenticated User login session; never taken from untrusted metadata.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
     /// Staff only: the stated reason ([`SignedContextIdentity::reason`]); absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -477,6 +492,7 @@ impl SignedContextClaims {
             tenant_scope: self.tenant_scope.clone(),
             permission: self.permission.clone(),
             perm_version: self.perm_version,
+            device_id: self.device_id.clone(),
             trace_id: self.trace_id.clone(),
             session_id: self.session_id.clone(),
             reason: self.reason.clone(),

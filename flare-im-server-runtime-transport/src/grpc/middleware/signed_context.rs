@@ -242,6 +242,9 @@ fn signed_context(claims: &SignedContextClaims, token: &str) -> Ctx {
     if let Some(session_id) = &claims.session_id {
         ctx = ctx.with_session_id(session_id);
     }
+    if let Some(device_id) = &claims.device_id {
+        ctx = ctx.with_device_id(device_id);
+    }
     // An AppAdmin issuer signs the authenticated administrator's own id as
     // actor_id, and that id is also the acting user (issuers build the context
     // with user_id == actor_id and handlers record it as the operator). A Staff

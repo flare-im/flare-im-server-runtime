@@ -108,6 +108,7 @@ impl SignedContextSigner {
             perm_version: identity.perm_version,
             trace_id: identity.trace_id.clone(),
             session_id: identity.session_id.clone(),
+            device_id: identity.device_id.clone(),
             reason: identity.reason.clone(),
             kid: String::new(),
         };

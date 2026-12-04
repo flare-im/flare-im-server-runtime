@@ -504,6 +504,7 @@ async fn api_key_scope_selects_service_exposure_of_the_same_rpc() {
                 ApiKeyProvider {
                     material: snapshot,
                     pepper,
+                    trusted_proxies: Default::default(),
                 },
                 signer,
                 channel,

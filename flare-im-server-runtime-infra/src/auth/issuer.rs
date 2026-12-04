@@ -1,16 +1,11 @@
 //! 接入 token 的签发与刷新（生命周期实现，网关只做路由）。
 //!
-//! 客户端从此不再本地签发：core-only 形态由网关调用这里签发/刷新；
-//! `http_hook` 形态转发给业务认证系统。见 `flare-im-core-server/docs/AUTH-TOKEN-ISSUANCE.zh-CN.md`。
-
 use std::{sync::Arc, time::Duration};
 
-use anyhow::{Context, Result};
 use async_trait::async_trait;
-use reqwest::header::HeaderName;
 use serde::{Deserialize, Serialize};
 
-use super::{AuthError, AuthProviderConfig, AuthProviderMode, TokenService};
+use super::{AuthError, TokenService};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TokenIssueRequest {
@@ -32,7 +27,6 @@ pub struct IssuedToken {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_id: Option<String>,
     /// 长效刷新令牌：接入令牌过期后凭它换新，无需重新登录（7x24）。
-    /// `core_jwt` 形态签发/刷新时下发；`http_hook` 由业务端决定是否下发。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh_token: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -184,138 +178,12 @@ impl TokenIssuer for CoreJwtTokenIssuer {
     }
 }
 
-/// `http_hook`：签发/刷新都转发给业务认证系统，带同一个 hook secret 头。
-pub struct HttpHookTokenIssuer {
-    client: reqwest::Client,
-    endpoint: String,
-    secret_header: HeaderName,
-    secret: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct HookIssueRequest<'a> {
-    action: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    user_id: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    app_id: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    device_id: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    ttl_secs: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    token: Option<&'a str>,
-}
-
-impl HttpHookTokenIssuer {
-    pub fn new(config: &AuthProviderConfig) -> Result<Self> {
-        let endpoint = config
-            .hook_issue_url
-            .clone()
-            .filter(|url| !url.trim().is_empty())
-            .context("auth hook issue URL is required to issue tokens in http_hook auth mode")?;
-        let secret_header = HeaderName::from_bytes(config.hook_secret_header.as_bytes())
-            .context("auth hook secret header is not a valid HTTP header name")?;
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_millis(config.hook_timeout_ms))
-            .build()
-            .context("failed to build auth hook HTTP client")?;
-        Ok(Self {
-            client,
-            endpoint,
-            secret_header,
-            secret: config.hook_secret.clone(),
-        })
-    }
-
-    async fn call(
-        &self,
-        body: HookIssueRequest<'_>,
-    ) -> std::result::Result<IssuedToken, AuthError> {
-        let mut request = self.client.post(&self.endpoint).json(&body);
-        if let Some(secret) = self.secret.as_ref() {
-            request = request.header(self.secret_header.clone(), secret);
-        }
-        let response = request.send().await.map_err(|err| {
-            AuthError::ProviderUnavailable(format!("auth hook request failed: {err}"))
-        })?;
-        let status = response.status();
-        if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
-            return Err(AuthError::InvalidToken(format!(
-                "auth hook rejected the request ({status})"
-            )));
-        }
-        if !status.is_success() {
-            return Err(AuthError::ProviderUnavailable(format!(
-                "auth hook returned {status}"
-            )));
-        }
-        response.json::<IssuedToken>().await.map_err(|err| {
-            AuthError::ProviderUnavailable(format!("auth hook returned an invalid body: {err}"))
-        })
-    }
-}
-
-#[async_trait]
-impl TokenIssuer for HttpHookTokenIssuer {
-    async fn issue(
-        &self,
-        request: TokenIssueRequest,
-    ) -> std::result::Result<IssuedToken, AuthError> {
-        self.call(HookIssueRequest {
-            action: "issue",
-            user_id: Some(request.user_id.as_str()),
-            app_id: request.app_id.as_deref(),
-            device_id: request.device_id.as_deref(),
-            ttl_secs: request.ttl_secs,
-            token: None,
-        })
-        .await
-    }
-
-    async fn refresh(&self, current_token: &str) -> std::result::Result<IssuedToken, AuthError> {
-        self.call(HookIssueRequest {
-            action: "refresh",
-            user_id: None,
-            app_id: None,
-            device_id: None,
-            ttl_secs: None,
-            token: Some(current_token),
-        })
-        .await
-    }
-}
-
-/// 按鉴权模式选签发实现。`http_hook` 未配 issue URL 时返回 `None`（网关据此回 501）。
-pub fn build_token_issuer(
-    config: &AuthProviderConfig,
-    token_service: Arc<TokenService>,
-) -> Result<Option<Arc<dyn TokenIssuer>>> {
-    match config.mode {
-        AuthProviderMode::CoreJwt => Ok(Some(Arc::new(CoreJwtTokenIssuer::new(
-            token_service,
-            Duration::from_secs(config.refresh_grace_secs),
-        )))),
-        AuthProviderMode::HttpHook => {
-            if config
-                .hook_issue_url
-                .as_deref()
-                .map(str::trim)
-                .unwrap_or("")
-                .is_empty()
-            {
-                return Ok(None);
-            }
-            Ok(Some(Arc::new(HttpHookTokenIssuer::new(config)?)))
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    use anyhow::Result;
 
     fn service(ttl: u64) -> Arc<TokenService> {
         Arc::new(TokenService::new(
@@ -566,21 +434,6 @@ mod tests {
             matches!(err, AuthError::InvalidToken(_)),
             "作废的 token 不能再换新: {err}"
         );
-    }
-
-    #[test]
-    fn hook_issuer_requires_issue_url_and_build_returns_none_without_it() {
-        let cfg = AuthProviderConfig {
-            mode: AuthProviderMode::HttpHook,
-            ..Default::default()
-        };
-        assert!(build_token_issuer(&cfg, service(60)).unwrap().is_none());
-        let cfg = AuthProviderConfig {
-            mode: AuthProviderMode::HttpHook,
-            hook_issue_url: Some("http://127.0.0.1:1/issue".into()),
-            ..Default::default()
-        };
-        assert!(build_token_issuer(&cfg, service(60)).unwrap().is_some());
     }
 
     #[test]

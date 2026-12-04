@@ -16,7 +16,7 @@ use flare_im_server_runtime_transport::http::response::ApiResponse;
 use futures_util::StreamExt;
 use http::{
     HeaderMap, HeaderValue, StatusCode,
-    header::{CONTENT_DISPOSITION, CONTENT_TYPE, ETAG, IF_NONE_MATCH, LOCATION},
+    header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE, ETAG, IF_NONE_MATCH, LOCATION},
     uri::PathAndQuery,
 };
 use prost::Message;
@@ -424,6 +424,7 @@ fn response_headers(metadata: &MetadataMap) -> Result<HeaderMap, GatewayError> {
     for (source, header) in [
         ("x-flare-etag", ETAG),
         ("content-disposition", CONTENT_DISPOSITION),
+        ("cache-control", CACHE_CONTROL),
     ] {
         let mut values = metadata.get_all(source).iter();
         if let Some(value) = values.next() {

@@ -16,6 +16,7 @@ use flare_im_server_runtime_infra::auth::{
     api_key::{ApiKeyPepper, ApiKeyToken},
     api_key_policy::{ApiKeyGrant, ApiKeyPolicyError},
     token::public_key_fingerprint,
+    trusted_proxy::TrustedProxyChain,
 };
 use http::{HeaderMap, Method, StatusCode};
 
@@ -94,12 +95,16 @@ impl AuthProvider for UserJwtProvider {
             return Err(unauthenticated());
         }
         check_app(request.app, &app)?;
-        Ok(SignedContextIdentity::new(
+        let identity = SignedContextIdentity::new(
             SignedActorType::User,
             claims.sub,
             app,
             request.request_id,
-        ))
+        );
+        Ok(match claims.device_id {
+            Some(device_id) => identity.with_device_id(device_id),
+            None => identity,
+        })
     }
 }
 
@@ -118,6 +123,7 @@ fn unverified_application(token: &str) -> Result<String, GatewayError> {
 pub struct ApiKeyProvider {
     pub material: Snapshot<HashMap<String, ApiKeyGrant>>,
     pub pepper: ApiKeyPepper,
+    pub trusted_proxies: TrustedProxyChain,
 }
 
 #[async_trait]
@@ -134,9 +140,12 @@ impl AuthProvider for ApiKeyProvider {
             .value
             .get(token.key_id())
             .ok_or_else(unauthenticated)?;
-        let source_ip = request
+        let peer = request
             .source_ip
             .ok_or_else(|| forbidden("API_KEY_SOURCE_REQUIRED"))?;
+        let source_ip = self.trusted_proxies
+            .resolve(peer, single_header(request.headers, "x-forwarded-for")?)
+            .map_err(|_| GatewayError::invalid("API_KEY_SOURCE_INVALID"))?;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .ok()
@@ -286,6 +295,7 @@ impl AuthProvider for SignedStaffProvider {
             perm_version: claims.perm_version,
             trace_id: claims.trace_id,
             session_id: claims.session_id,
+            device_id: claims.device_id,
             reason: claims.reason,
         })
     }

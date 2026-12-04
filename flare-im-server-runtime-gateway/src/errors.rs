@@ -50,6 +50,21 @@ impl GatewayError {
         )
     }
 
+    pub fn rpc_http_status(http: StatusCode, reason: impl Into<String>, public_message: &str) -> Status {
+        let code = match http {
+            StatusCode::UNPROCESSABLE_ENTITY => Code::FailedPrecondition,
+            StatusCode::BAD_GATEWAY => Code::Unavailable,
+            StatusCode::NOT_FOUND => Code::NotFound,
+            StatusCode::CONFLICT => Code::Aborted,
+            StatusCode::TOO_MANY_REQUESTS => Code::ResourceExhausted,
+            StatusCode::SERVICE_UNAVAILABLE => Code::Unavailable,
+            _ => Code::PermissionDenied,
+        };
+        Self::rpc_status_with_metadata(code, reason.into(), public_message, [
+            ("http_status".into(), http.as_u16().to_string()),
+        ].into_iter().collect())
+    }
+
     fn rpc_status_with_metadata(
         code: Code,
         reason: String,
@@ -103,6 +118,14 @@ impl GatewayError {
             .as_ref()
             .and_then(|info| info.metadata.get("retryable"))
             .and_then(|value| value.parse::<bool>().ok());
+        let http = match (
+            status.code(),
+            info.as_ref().and_then(|info| info.metadata.get("http_status")).map(String::as_str),
+        ) {
+            (Code::FailedPrecondition, Some("422")) => StatusCode::UNPROCESSABLE_ENTITY,
+            (Code::Unavailable, Some("502")) => StatusCode::BAD_GATEWAY,
+            _ => http,
+        };
         let reason = info.map(|info| info.reason).filter(|reason| {
             !reason.is_empty()
                 && reason.len() <= 63
