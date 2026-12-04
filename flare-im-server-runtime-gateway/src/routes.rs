@@ -149,6 +149,12 @@ impl Routes {
         self.digest
     }
 
+    /// Select the gRPC services hosted by this gateway from its verified descriptor set.
+    pub fn for_services(mut self, service_names: &[&str]) -> Self {
+        self.bindings.retain(|binding| service_names.contains(&binding.rpc.parent_service().full_name()));
+        self
+    }
+
     pub fn bindings(&self) -> &[Binding] {
         &self.bindings
     }
@@ -242,6 +248,10 @@ fn validate_policy(rpc: &MethodDescriptor, policy: &Route) -> Result<()> {
         ),
         _ => {}
     }
+    ensure!(
+        policy.max_response_bytes <= 48 * 1024 * 1024,
+        "response message limit exceeds 48 MiB"
+    );
     ensure!(
         policy.timeout_ms > 0 && policy.max_body_bytes > 0 && !policy.budget.is_empty(),
         "timeout, body size and budget must be configured"

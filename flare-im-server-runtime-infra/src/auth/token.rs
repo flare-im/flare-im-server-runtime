@@ -261,7 +261,7 @@ pub enum SignedActorType {
     AppAdmin,
     System,
     Guest,
-    /// Staff signed by the gateway admin partition after it verified a staff session or a
+    /// Staff signed by the staff gateway after it verified a staff session or a
     /// personal access token. `app_id` is the application being administered, or empty for
     /// platform-scoped work; `tenant_id`, `permission` and `perm_version` describe the grant.
     Staff,
@@ -281,7 +281,7 @@ pub struct SignedContextIdentity {
     pub tenant_id: Option<String>,
     /// Staff only: an explicitly authorized tenant management target. Membership is not authority.
     pub tenant_scope: Option<String>,
-    /// Staff only: the permission code the admin partition matched for this request.
+    /// Staff only: the permission code the staff gateway matched for this request.
     pub permission: Option<String>,
     /// Staff only: the role bundle version the session was authorized against.
     pub perm_version: Option<u64>,
@@ -332,7 +332,7 @@ impl SignedContextIdentity {
         self
     }
 
-    /// Staff grant description. The permission is the route's code as the admin partition
+    /// Staff grant description. The permission is the route's code as the staff gateway
     /// matched it; the receiver still compares it with the operation it serves.
     pub fn with_staff_grant(
         mut self,

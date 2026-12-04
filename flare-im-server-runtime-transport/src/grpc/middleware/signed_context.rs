@@ -245,7 +245,7 @@ fn signed_context(claims: &SignedContextClaims, token: &str) -> Ctx {
     // An AppAdmin issuer signs the authenticated administrator's own id as
     // actor_id, and that id is also the acting user (issuers build the context
     // with user_id == actor_id and handlers record it as the operator). A Staff
-    // actor signed by the admin partition is the operator the same way: handlers
+    // actor signed by the staff gateway is the operator the same way: handlers
     // record the employee id, and its rights come from the signed permission
     // grant, never from the user id. Only the signed actor_id is used, so no
     // caller can name another user; elevated rights still come only from the

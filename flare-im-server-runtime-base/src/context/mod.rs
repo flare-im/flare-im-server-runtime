@@ -103,7 +103,7 @@ pub enum ActorType {
     AppAdmin = 3,
     System = 4,
     Guest = 5,
-    /// Platform or tenant staff acting through the admin partition (v4 R1-3). Not a
+    /// Platform or tenant staff acting through the staff gateway (v4 R1-3). Not a
     /// user of any application: it never carries a `user_id`.
     Staff = 6,
 }

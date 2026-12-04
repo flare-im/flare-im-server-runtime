@@ -1,5 +1,5 @@
 //! The reason a staff member states for a change (`x-audit-reason`, decoded), as every end of the
-//! admin surface checks it: the admin partition before it signs it into the Staff context, the
+//! admin surface checks it: the staff gateway before it signs it into the Staff context, the
 //! Staff context itself ([`super::SignedContextIdentity::reason`]) and Core admin-gateway, which
 //! records it.
 //!

@@ -20,7 +20,7 @@ pub mod context_mapping;
 pub mod error;
 pub mod i18n;
 pub mod id;
-pub mod platform_auth;
+pub mod control_plane;
 
 // Re-exports - Context
 pub use context::{

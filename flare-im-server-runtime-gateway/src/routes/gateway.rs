@@ -175,7 +175,10 @@ impl Gateway {
             ),
         };
         ticket.settle(
-            if result.status.is_server_error() && !result.reason.starts_with("AUTH_") {
+            if result.status.is_server_error()
+                && result.retryable != Some(false)
+                && !result.reason.starts_with("AUTH_")
+            {
                 Outcome::Failure
             } else {
                 Outcome::Neutral

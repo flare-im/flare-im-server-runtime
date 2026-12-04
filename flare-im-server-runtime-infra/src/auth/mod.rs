@@ -13,6 +13,7 @@ pub mod stated_reason;
 pub mod store;
 pub mod token;
 pub mod trusted_proxy;
+pub mod workload;
 
 pub use composite::{CompositeTokenValidator, TrustedIssuer};
 pub use issuer::{

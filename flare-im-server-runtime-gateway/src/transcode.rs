@@ -154,6 +154,9 @@ pub async fn call(
     request_headers: &HeaderMap,
 ) -> Result<Response, GatewayError> {
     let mut grpc = Grpc::new(upstream);
+    if binding.options.max_response_bytes != 0 {
+        grpc = grpc.max_decoding_message_size(binding.options.max_response_bytes as usize);
+    }
     grpc.ready()
         .await
         .map_err(|_| GatewayError::from_rpc(Status::unavailable("upstream unavailable")))?;

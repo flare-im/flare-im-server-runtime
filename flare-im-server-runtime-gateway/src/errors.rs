@@ -15,6 +15,7 @@ pub struct GatewayError {
     pub status: StatusCode,
     pub reason: String,
     pub message: String,
+    pub(crate) retryable: Option<bool>,
 }
 
 impl GatewayError {
@@ -23,6 +24,7 @@ impl GatewayError {
             status,
             reason: reason.into(),
             message: message.into(),
+            retryable: None,
         }
     }
 
@@ -32,8 +34,31 @@ impl GatewayError {
 
     /// Construct the rich status emitted by services on the gateway boundary.
     pub fn rpc_status(code: Code, reason: impl Into<String>, public_message: &str) -> Status {
+        Self::rpc_status_with_metadata(code, reason.into(), public_message, Default::default())
+    }
+
+    /// The deployment must change before the service can handle a request.
+    pub fn rpc_configuration_unavailable(
+        reason: impl Into<String>,
+        public_message: &str,
+    ) -> Status {
+        Self::rpc_status_with_metadata(
+            Code::Unavailable,
+            reason.into(),
+            public_message,
+            [("retryable".into(), "false".into())].into_iter().collect(),
+        )
+    }
+
+    fn rpc_status_with_metadata(
+        code: Code,
+        reason: String,
+        public_message: &str,
+        metadata: std::collections::HashMap<String, String>,
+    ) -> Status {
         let info = ErrorInfo {
-            reason: reason.into(),
+            reason,
+            metadata,
             ..Default::default()
         };
         let detail = prost_types::Any {
@@ -64,7 +89,7 @@ impl GatewayError {
             Code::Unauthenticated => (StatusCode::UNAUTHORIZED, "UNAUTHENTICATED"),
             _ => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL"),
         };
-        let reason = RpcStatus::decode(status.details())
+        let info = RpcStatus::decode(status.details())
             .ok()
             .filter(|details| details.code == status.code() as i32)
             .and_then(|details| {
@@ -73,21 +98,26 @@ impl GatewayError {
                     .into_iter()
                     .find(|detail| detail.type_url == ERROR_INFO)
             })
-            .and_then(|detail| ErrorInfo::decode(detail.value.as_slice()).ok())
-            .map(|info| info.reason)
-            .filter(|reason| {
-                !reason.is_empty()
-                    && reason.len() <= 63
-                    && reason.bytes().all(|byte| {
-                        byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_'
-                    })
-            });
+            .and_then(|detail| ErrorInfo::decode(detail.value.as_slice()).ok());
+        let retryable = info
+            .as_ref()
+            .and_then(|info| info.metadata.get("retryable"))
+            .and_then(|value| value.parse::<bool>().ok());
+        let reason = info.map(|info| info.reason).filter(|reason| {
+            !reason.is_empty()
+                && reason.len() <= 63
+                && reason
+                    .bytes()
+                    .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+        });
         let message = if http.is_server_error() || status.message().is_empty() {
             http.canonical_reason().unwrap_or(default_reason)
         } else {
             status.message()
         };
-        Self::new(http, reason.as_deref().unwrap_or(default_reason), message)
+        let mut error = Self::new(http, reason.as_deref().unwrap_or(default_reason), message);
+        error.retryable = retryable;
+        error
     }
 }
 
