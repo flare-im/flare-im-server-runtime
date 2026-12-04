@@ -1,0 +1,619 @@
+use std::{
+    collections::HashMap,
+    convert::Infallible,
+    future::Future,
+    net::SocketAddr,
+    pin::Pin,
+    process::Command,
+    sync::{Arc, OnceLock},
+    task::{Context, Poll},
+    time::{Duration, Instant},
+};
+
+use async_trait::async_trait;
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    extract::ConnectInfo,
+};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use bytes::Bytes;
+use ed25519_dalek::{
+    SigningKey,
+    pkcs8::{EncodePrivateKey, EncodePublicKey},
+};
+use flare_grpc_proto::{
+    flare::gateway::v1::{HttpRedirect, route::Audience},
+    google::api::HttpBody,
+};
+use flare_im_server_runtime_gateway::{
+    AudienceConfig, Gateway,
+    admission::{Budget, BudgetConfig},
+    auth::{ApiKeyProvider, AuthProvider, AuthRequest, Issuer, SignedStaffProvider},
+    catalog::Catalog,
+    context::RpcContextLayer,
+    errors::GatewayError,
+    routes::{Routes, descriptor_digest},
+    snapshot::{Snapshot, Versioned},
+    transcode::BytesCodec,
+};
+use flare_im_server_runtime_infra::auth::{
+    SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
+    api_key::{ApiKeyKind, ApiKeyPepper, ApiKeyToken},
+    api_key_policy::ApiKeyGrant,
+};
+use futures_util::Stream;
+use http::{Request, Response, StatusCode};
+use prost::Message;
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+use tokio_stream::wrappers::TcpListenerStream;
+use tonic::{
+    Status,
+    server::{Grpc, NamedService, ServerStreamingService, UnaryService},
+    transport::{Channel, Server},
+};
+use tower::{Layer, Service, ServiceExt};
+
+const RPC: &str = "example.v1.FixtureService";
+const GET_RPC: &str = "/example.v1.FixtureService/Get";
+
+fn descriptors() -> &'static [u8] {
+    static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
+    BYTES.get_or_init(|| {
+        let temporary = tempfile::tempdir().unwrap();
+        let output = temporary.path().join("descriptor.bin");
+        let status = Command::new("protoc")
+            .args([
+                "-Itests",
+                "-I../../flare-im-protocol-grpc/proto",
+                "--include_imports",
+            ])
+            .arg(format!("--descriptor_set_out={}", output.display()))
+            .arg("tests/gateway.proto")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        std::fs::read(output).unwrap()
+    })
+}
+
+fn routes() -> Routes {
+    let bytes = descriptors();
+    Routes::load(bytes, descriptor_digest(bytes)).unwrap()
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct GetRequest {
+    #[prost(string, tag = "1")]
+    app_id: String,
+    #[prost(string, tag = "2")]
+    item_id: String,
+    #[prost(int64, tag = "3")]
+    from_time: i64,
+    #[prost(string, repeated, tag = "4")]
+    labels: Vec<String>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct FixtureResult {
+    #[prost(int64, tag = "1")]
+    signed_count: i64,
+    #[prost(uint64, tag = "2")]
+    unsigned_count: u64,
+    #[prost(string, tag = "3")]
+    precise_cursor: String,
+}
+
+fn result(number: i64) -> Bytes {
+    FixtureResult {
+        signed_count: number,
+        unsigned_count: 2_u64.pow(53) - 1,
+        precise_cursor: u64::MAX.to_string(),
+    }
+    .encode_to_vec()
+    .into()
+}
+
+#[derive(Clone)]
+struct FixtureService;
+
+impl NamedService for FixtureService {
+    const NAME: &'static str = RPC;
+}
+type ServiceFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+
+impl Service<Request<tonic::body::Body>> for FixtureService {
+    type Response = Response<tonic::body::Body>;
+    type Error = Infallible;
+    type Future = ServiceFuture<Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, request: Request<tonic::body::Body>) -> Self::Future {
+        Box::pin(async move {
+            let mut grpc = Grpc::new(BytesCodec);
+            Ok(match request.uri().path() {
+                GET_RPC => grpc.unary(Get, request).await,
+                "/example.v1.FixtureService/Download" => {
+                    grpc.server_streaming(StreamReply::Download, request).await
+                }
+                "/example.v1.FixtureService/Watch" => {
+                    grpc.server_streaming(StreamReply::Events, request).await
+                }
+                _ => Status::unimplemented("unsupported fixture method").into_http(),
+            })
+        })
+    }
+}
+
+struct Get;
+
+impl UnaryService<Bytes> for Get {
+    type Response = Bytes;
+    type Future = ServiceFuture<Result<tonic::Response<Bytes>, Status>>;
+
+    fn call(&mut self, request: tonic::Request<Bytes>) -> Self::Future {
+        assert!(!request.metadata().contains_key("x-app-id"));
+        Box::pin(async move {
+            let request = GetRequest::decode(request.into_inner()).unwrap();
+            if request.item_id == "error" {
+                return Err(GatewayError::rpc_status(
+                    tonic::Code::FailedPrecondition,
+                    "ITEM_UNAVAILABLE",
+                    "item unavailable",
+                ));
+            }
+            if request.item_id == "bound item" {
+                assert_eq!(request.labels, ["one", "two"]);
+            }
+            let mut response = tonic::Response::new(result(request.from_time));
+            response
+                .metadata_mut()
+                .insert("x-flare-etag", "\"fixture\"".parse().unwrap());
+            Ok(response)
+        })
+    }
+}
+
+enum StreamReply {
+    Download,
+    Events,
+}
+
+impl ServerStreamingService<Bytes> for StreamReply {
+    type Response = Bytes;
+    type ResponseStream = Pin<Box<dyn Stream<Item = Result<Bytes, Status>> + Send>>;
+    type Future = ServiceFuture<Result<tonic::Response<Self::ResponseStream>, Status>>;
+
+    fn call(&mut self, request: tonic::Request<Bytes>) -> Self::Future {
+        let fixture = GetRequest::decode(request.into_inner()).unwrap();
+        let frames = match self {
+            Self::Events => vec![result(-1), result(2)],
+            Self::Download if fixture.item_id == "redirect" => vec![
+                HttpBody {
+                    extensions: vec![prost_types::Any {
+                        type_url: "type.googleapis.com/flare.gateway.v1.HttpRedirect".into(),
+                        value: HttpRedirect {
+                            location: "https://downloads.example.test/item".into(),
+                            status: 307,
+                        }
+                        .encode_to_vec(),
+                    }],
+                    ..Default::default()
+                }
+                .encode_to_vec()
+                .into(),
+            ],
+            Self::Download => ["first", "second"]
+                .into_iter()
+                .map(|data| {
+                    HttpBody {
+                        content_type: "application/octet-stream".into(),
+                        data: data.as_bytes().to_vec(),
+                        extensions: vec![],
+                    }
+                    .encode_to_vec()
+                    .into()
+                })
+                .collect(),
+        };
+        Box::pin(async move {
+            let stream = Box::pin(futures_util::stream::iter(frames.into_iter().map(Ok)))
+                as Self::ResponseStream;
+            Ok(tonic::Response::new(stream))
+        })
+    }
+}
+
+fn keys(byte: u8) -> (SignedContextSigner, SignedContextVerifier, SigningKey) {
+    let key = SigningKey::from_bytes(&[byte; 32]);
+    let signer =
+        SignedContextSigner::from_private_key(&key.to_pkcs8_pem(Default::default()).unwrap())
+            .unwrap();
+    let verifier = SignedContextVerifier::from_public_key(
+        &key.verifying_key()
+            .to_public_key_pem(Default::default())
+            .unwrap(),
+    )
+    .unwrap();
+    (signer, verifier, key)
+}
+
+async fn serve(routes: &Routes, verifier: SignedContextVerifier) -> Channel {
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = socket.local_addr().unwrap();
+    let protected = RpcContextLayer::new(routes, verifier, 1024).layer(FixtureService);
+    tokio::spawn(async move {
+        Server::builder()
+            .add_service(protected)
+            .serve_with_incoming(TcpListenerStream::new(socket))
+            .await
+            .unwrap();
+    });
+    tonic::transport::Endpoint::from_shared(format!("http://{address}"))
+        .unwrap()
+        .connect()
+        .await
+        .unwrap()
+}
+
+struct UserFixture;
+
+#[async_trait]
+impl AuthProvider for UserFixture {
+    async fn authenticate(
+        &self,
+        request: AuthRequest<'_>,
+    ) -> Result<SignedContextIdentity, GatewayError> {
+        Ok(SignedContextIdentity::new(
+            SignedActorType::User,
+            "user-a",
+            "app-a",
+            request.request_id,
+        ))
+    }
+}
+
+fn audience(
+    auth: impl AuthProvider + 'static,
+    signer: SignedContextSigner,
+    target: Channel,
+) -> AudienceConfig {
+    let budget = Budget::new(
+        "test",
+        BudgetConfig {
+            max_in_flight: 16,
+            requests_per_second: 1000,
+            burst: 1000,
+            failure_threshold: 10,
+            open_for: Duration::from_secs(1),
+        },
+    )
+    .unwrap();
+    AudienceConfig {
+        auth: Arc::new(auth),
+        signer,
+        upstreams: HashMap::from([(RPC.to_owned(), target)]),
+        budgets: HashMap::from([("reads".to_owned(), budget)]),
+    }
+}
+
+async fn http(
+    router: &Router,
+    path: &str,
+    headers: &[(&str, &str)],
+) -> (StatusCode, http::HeaderMap, Bytes) {
+    let mut request = Request::builder().uri(path).extension(ConnectInfo(
+        "127.0.0.1:35001".parse::<SocketAddr>().unwrap(),
+    ));
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let response = router
+        .clone()
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let (parts, body) = response.into_parts();
+    (
+        parts.status,
+        parts.headers,
+        to_bytes(body, 256 * 1024).await.unwrap(),
+    )
+}
+
+#[tokio::test]
+async fn descriptor_gateway_uses_one_path_for_binary_or_redirect_and_transcodes_queries() {
+    let routes = routes();
+    let (signer, verifier, _) = keys(37);
+    let channel = serve(&routes, verifier).await;
+    let router = Gateway::new(
+        routes,
+        HashMap::from([(Audience::User, audience(UserFixture, signer, channel))]),
+        vec![],
+    )
+    .unwrap()
+    .router();
+    let path =
+        "/v1/apps/app-a/items/bound%20item?from_time=-9007199254740991&labels=one&labels=two";
+    let (status, headers, body) = http(&router, path, &[]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["etag"], "\"fixture\"");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        json!({
+            "signed_count": -(2_i64.pow(53) - 1), "unsigned_count": 2_u64.pow(53) - 1,
+            "precise_cursor": u64::MAX.to_string(),
+        })
+    );
+    let (status, _, body) = http(&router, path, &[("if-none-match", "W/\"fixture\"")]).await;
+    assert_eq!(status, StatusCode::NOT_MODIFIED);
+    assert!(body.is_empty());
+    let (status, _, body) = http(&router, "/v1/apps/app-a/items/error", &[]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap()["reason"],
+        "ITEM_UNAVAILABLE"
+    );
+    let (status, headers, body) = http(&router, "/v1/apps/app-a/files/local", &[]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-type"], "application/octet-stream");
+    assert_eq!(body, "firstsecond");
+    let (status, headers, body) = http(&router, "/v1/apps/app-a/files/redirect", &[]).await;
+    assert_eq!(status, StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(headers["location"], "https://downloads.example.test/item");
+    assert!(body.is_empty());
+    let (status, headers, body) = http(&router, "/v1/apps/app-a/watch", &[]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-type"], "text/event-stream");
+    let stream = std::str::from_utf8(&body).unwrap();
+    assert_eq!(stream.matches("data:").count(), 2);
+    assert!(stream.contains("\"signed_count\":-1") && stream.contains("\"signed_count\":2"));
+    for path in [
+        "/v1/apps/app-a/internal",
+        "/work/v1/apps/app-a/items/a",
+        "/metrics",
+    ] {
+        assert_eq!(http(&router, path, &[]).await.0, StatusCode::NOT_FOUND);
+    }
+    let (_, _, openapi) = http(&router, "/api-doc/openapi.json", &[]).await;
+    let openapi: Value = serde_json::from_slice(&openapi).unwrap();
+    assert!(
+        openapi["paths"]["/v1/apps/{app_id}/files/{item_id}"]["get"]["responses"]
+            .get("307")
+            .is_some()
+    );
+
+    for timestamp in [2_i64.pow(53), 2_i64.pow(53) + 1, i64::MIN, i64::MAX] {
+        let path = format!("/v1/apps/app-a/items/sample?from_time={timestamp}");
+        let (status, _, body) = http(&router, &path, &[]).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["signed_count"].as_i64(),
+            Some(timestamp)
+        );
+    }
+    let mut samples = Vec::new();
+    for _ in 0..128 {
+        let start = Instant::now();
+        assert_eq!(
+            http(&router, "/v1/apps/app-a/items/sample", &[]).await.0,
+            StatusCode::OK
+        );
+        samples.push(start.elapsed());
+    }
+    samples.sort_unstable();
+    println!(
+        "sample gateway request p99 {:?} (128 requests; in-process HTTP, loopback gRPC)",
+        samples[126]
+    );
+}
+
+#[tokio::test]
+async fn api_key_scope_selects_service_exposure_of_the_same_rpc() {
+    let routes = routes();
+    assert_eq!(
+        routes
+            .bindings()
+            .iter()
+            .filter(|binding| binding.rpc_path() == GET_RPC)
+            .count(),
+        3
+    );
+    let catalog = Catalog::new(&routes, &[Audience::Service]).unwrap();
+    assert_eq!(
+        catalog.permissions.into_iter().collect::<Vec<_>>(),
+        ["items.read"]
+    );
+    let (signer, verifier, _) = keys(41);
+    let channel = serve(&routes, verifier).await;
+    let token = ApiKeyToken::generate(ApiKeyKind::Live).unwrap();
+    let pepper = ApiKeyPepper::from_base64url(&URL_SAFE_NO_PAD.encode([71; 32])).unwrap();
+    let (snapshot, publish) = Snapshot::channel();
+    let grant = |scope: &str| {
+        ApiKeyGrant::new(
+            token.key_id().into(),
+            "app-a".into(),
+            "worker-a".into(),
+            token.kind(),
+            token.digest(&pepper),
+            pepper.fingerprint(),
+            vec![scope.into()],
+            None,
+            false,
+            true,
+            vec![],
+        )
+        .unwrap()
+    };
+    let correct = grant("items.read");
+    let incorrect = grant("items.write");
+    let key_id = token.key_id().to_owned();
+    publish.publish(Versioned {
+        version: 1,
+        value: HashMap::from([(key_id.clone(), incorrect)]),
+    });
+    let router = Gateway::new(
+        routes,
+        HashMap::from([(
+            Audience::Service,
+            audience(
+                ApiKeyProvider {
+                    material: snapshot,
+                    pepper,
+                },
+                signer,
+                channel,
+            ),
+        )]),
+        vec![],
+    )
+    .unwrap()
+    .router();
+    let header = format!("Bearer {}", token.into_issuance_token().as_str());
+    let headers = [("authorization", header.as_str())];
+    let target = "/work/v1/apps/app-a/items/one";
+    assert_eq!(
+        http(&router, target, &headers).await.0,
+        StatusCode::FORBIDDEN
+    );
+    publish.publish(Versioned {
+        version: 2,
+        value: HashMap::from([(key_id, correct)]),
+    });
+    assert_eq!(http(&router, target, &headers).await.0, StatusCode::OK);
+    assert_eq!(
+        http(&router, "/work/v1/apps/app-b/items/one", &headers)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[tokio::test]
+async fn rpc_context_rejects_bad_signature_expiry_audience_permission_and_application() {
+    let routes = routes();
+    let (signer, verifier, key) = keys(44);
+    let channel = serve(&routes, verifier).await;
+    let identity = SignedContextIdentity::new(SignedActorType::Staff, "employee", "app-a", "req")
+        .with_staff_grant(None, Some("items:read".into()), 1);
+    let valid = signer.sign(&identity).unwrap();
+    let wrong_scope = signer
+        .clone()
+        .with_scope("other-audience", "internal_context")
+        .unwrap()
+        .sign(&identity)
+        .unwrap();
+    let wrong_permission = signer
+        .sign(
+            &identity
+                .clone()
+                .with_staff_grant(None, Some("items:delete".into()), 1),
+        )
+        .unwrap();
+    let wrong_signature = keys(56).0.sign(&identity).unwrap();
+    let mut claims: Value = serde_json::from_slice(
+        &URL_SAFE_NO_PAD
+            .decode(valid.split('.').nth(1).unwrap())
+            .unwrap(),
+    )
+    .unwrap();
+    claims["iat"] = json!(10);
+    claims["exp"] = json!(70);
+    let expired = jsonwebtoken::encode(
+        &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::EdDSA),
+        &claims,
+        &jsonwebtoken::EncodingKey::from_ed_der(key.to_pkcs8_der().unwrap().as_bytes()),
+    )
+    .unwrap();
+    for (token, app, expected) in [
+        (wrong_signature, "app-a", tonic::Code::Unauthenticated),
+        (wrong_scope, "app-a", tonic::Code::Unauthenticated),
+        (expired, "app-a", tonic::Code::Unauthenticated),
+        (wrong_permission, "app-a", tonic::Code::PermissionDenied),
+        (valid.clone(), "app-b", tonic::Code::PermissionDenied),
+        (valid, "app-a", tonic::Code::Ok),
+    ] {
+        let mut grpc = tonic::client::Grpc::new(channel.clone());
+        grpc.ready().await.unwrap();
+        let mut request = tonic::Request::new(Bytes::from(
+            GetRequest {
+                app_id: app.into(),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        ));
+        request
+            .metadata_mut()
+            .insert("x-flare-ctx", token.parse().unwrap());
+        request
+            .metadata_mut()
+            .insert("x-app-id", "forged".parse().unwrap());
+        let result = grpc
+            .unary(request, GET_RPC.parse().unwrap(), BytesCodec)
+            .await;
+        assert_eq!(
+            result.map_or_else(|status| status.code(), |_| tonic::Code::Ok),
+            expected
+        );
+    }
+}
+
+#[tokio::test]
+async fn staff_passthrough_signature_is_bound_to_rewritten_http_target_and_registry() {
+    let routes = routes();
+    let (rpc_signer, verifier, _) = keys(71);
+    let (_, _, issuer_key) = keys(72);
+    let issuer = SignedContextSigner::from_private_key(
+        &issuer_key.to_pkcs8_pem(Default::default()).unwrap(),
+    )
+    .unwrap()
+    .with_kid("staff-edge")
+    .unwrap()
+    .with_scope("management-http", "http_context")
+    .unwrap();
+    let provider = SignedStaffProvider::new(
+        [Issuer {
+            kid: "staff-edge".into(),
+            public_key: issuer_key
+                .verifying_key()
+                .to_public_key_pem(Default::default())
+                .unwrap(),
+            permission_prefixes: vec!["items:".into()],
+            apps: ["app-a".into()].into_iter().collect(),
+            deployment_scope: false,
+        }],
+        "management-http",
+        "http_context",
+    )
+    .unwrap();
+    let channel = serve(&routes, verifier).await;
+    let router = Gateway::new(
+        routes,
+        HashMap::from([(Audience::Staff, audience(provider, rpc_signer, channel))]),
+        vec![],
+    )
+    .unwrap()
+    .router();
+    let identity = SignedContextIdentity::new(SignedActorType::Staff, "staff", "app-a", "req")
+        .with_staff_grant(None, Some("items:read".into()), 1);
+    let path = "/admin/v1/apps/app-a/items/one";
+    let signed = issuer.sign_http(&identity, "GET", path).unwrap();
+    assert_eq!(
+        http(&router, path, &[("x-flare-ctx", &signed)]).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        http(
+            &router,
+            "/admin/v1/apps/app-a/items/two",
+            &[("x-flare-ctx", &signed)]
+        )
+        .await
+        .0,
+        StatusCode::UNAUTHORIZED
+    );
+}

@@ -1,0 +1,58 @@
+syntax = "proto3";
+package example.v1;
+
+import "gateway_options.proto";
+import "google/api/httpbody.proto";
+
+message GetRequest {
+  string app_id = 1;
+  string item_id = 2;
+  int64 from_time = 3;
+  repeated string labels = 4;
+}
+
+message Result {
+  int64 signed_count = 1;
+  uint64 unsigned_count = 2;
+  string precise_cursor = 3;
+}
+
+service FixtureService {
+  rpc Get(GetRequest) returns (Result) {
+    option (flare.gateway.v1.route) = {
+      audience: AUDIENCE_USER auth: AUTH_REQUIRED scope: SCOPE_APP
+      kind: KIND_QUERY budget: "reads" timeout_ms: 2000 max_body_bytes: 1024
+      app_param: "app_id" http: { get: "/v1/apps/{app_id}/items/{item_id}" }
+    };
+    option (flare.gateway.v1.route) = {
+      audience: AUDIENCE_SERVICE auth: AUTH_REQUIRED scope: SCOPE_APP
+      permission: "items.read" kind: KIND_QUERY budget: "reads" timeout_ms: 2000 max_body_bytes: 1024
+      app_param: "app_id" http: { get: "/work/v1/apps/{app_id}/items/{item_id}" }
+    };
+    option (flare.gateway.v1.route) = {
+      audience: AUDIENCE_STAFF auth: AUTH_REQUIRED scope: SCOPE_APP
+      permission: "items:read" kind: KIND_QUERY budget: "reads" timeout_ms: 2000 max_body_bytes: 1024
+      app_param: "app_id" http: { get: "/admin/v1/apps/{app_id}/items/{item_id}" }
+    };
+  }
+
+  rpc Download(GetRequest) returns (stream google.api.HttpBody) {
+    option (flare.gateway.v1.route) = {
+      audience: AUDIENCE_USER auth: AUTH_REQUIRED scope: SCOPE_APP
+      kind: KIND_QUERY budget: "reads" timeout_ms: 2000 max_body_bytes: 1024
+      app_param: "app_id" response: RESPONSE_HTTP_BODY_STREAM
+      http: { get: "/v1/apps/{app_id}/files/{item_id}" }
+    };
+  }
+
+  rpc Watch(GetRequest) returns (stream Result) {
+    option (flare.gateway.v1.route) = {
+      audience: AUDIENCE_USER auth: AUTH_REQUIRED scope: SCOPE_APP
+      kind: KIND_QUERY budget: "reads" timeout_ms: 2000 max_body_bytes: 1024
+      app_param: "app_id" response: RESPONSE_SSE
+      http: { get: "/v1/apps/{app_id}/watch" }
+    };
+  }
+
+  rpc Internal(GetRequest) returns (Result);
+}

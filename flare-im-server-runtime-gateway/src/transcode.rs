@@ -1,0 +1,406 @@
+use axum::{
+    Json,
+    body::Body,
+    response::{
+        IntoResponse, Response,
+        sse::{Event, Sse},
+    },
+};
+use bytes::{Buf, BufMut, Bytes};
+use flare_grpc_proto::{
+    flare::gateway::v1::{HttpRedirect, route::Response as Mode},
+    google::api::HttpBody,
+};
+use futures_util::StreamExt;
+use http::{
+    HeaderMap, HeaderValue, StatusCode,
+    header::{CONTENT_DISPOSITION, CONTENT_TYPE, ETAG, IF_NONE_MATCH, LOCATION},
+    uri::PathAndQuery,
+};
+use prost::Message;
+use prost_reflect::{DynamicMessage, Kind, SerializeOptions};
+use serde_json::{Map, Value};
+use tonic::{
+    Request, Status,
+    client::Grpc,
+    codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder},
+    metadata::MetadataMap,
+    transport::Channel,
+};
+
+use crate::{
+    errors::GatewayError,
+    routes::{Binding, field_at},
+};
+
+pub fn decode_request(
+    binding: &Binding,
+    params: &[(String, String)],
+    query: Option<&str>,
+    body: &[u8],
+) -> Result<DynamicMessage, GatewayError> {
+    let descriptor = binding.rpc.input();
+    let mut input = Map::new();
+    if !body.is_empty() {
+        if binding.body.is_empty() {
+            return Err(GatewayError::invalid("UNEXPECTED_REQUEST_BODY"));
+        }
+        let value =
+            serde_json::from_slice(body).map_err(|_| GatewayError::invalid("INVALID_JSON"))?;
+        if binding.body == "*" {
+            let Value::Object(object) = value else {
+                return Err(GatewayError::invalid("INVALID_JSON"));
+            };
+            input = object;
+        } else {
+            insert_field(&mut input, &binding.body, value, false)?;
+        }
+    }
+    if let Some(query) = query.filter(|query| !query.is_empty()) {
+        if binding.body == "*" {
+            return Err(GatewayError::invalid("UNEXPECTED_QUERY"));
+        }
+        for (name, value) in form_urlencoded::parse(query.as_bytes()) {
+            let field = field_at(descriptor.clone(), &name)
+                .ok_or_else(|| GatewayError::invalid("UNKNOWN_QUERY_FIELD"))?;
+            if params.iter().any(|(path, _)| path == &name)
+                || (!binding.body.is_empty()
+                    && (name == binding.body
+                        || name
+                            .strip_prefix(&binding.body)
+                            .is_some_and(|tail| tail.starts_with('.'))))
+                || field.is_map()
+                || matches!(field.kind(), Kind::Message(_))
+            {
+                return Err(GatewayError::invalid("INVALID_QUERY_FIELD"));
+            }
+            insert_field(
+                &mut input,
+                &name,
+                parameter(field.kind(), &value)?,
+                field.is_list(),
+            )?;
+        }
+    }
+    for (name, value) in params {
+        let field = field_at(descriptor.clone(), name)
+            .ok_or_else(|| GatewayError::invalid("UNKNOWN_PATH_FIELD"))?;
+        insert_field(&mut input, name, parameter(field.kind(), value)?, false)?;
+    }
+    DynamicMessage::deserialize(descriptor, Value::Object(input))
+        .map_err(|_| GatewayError::invalid("INVALID_PROTO_JSON"))
+}
+
+fn parameter(kind: Kind, value: &str) -> Result<Value, GatewayError> {
+    match kind {
+        Kind::Bool => value
+            .parse::<bool>()
+            .map(Value::Bool)
+            .map_err(|_| GatewayError::invalid("INVALID_BOOLEAN")),
+        Kind::Enum(_) => Ok(value.parse::<i32>().map_or_else(
+            |_| Value::String(value.to_owned()),
+            |number| Value::Number(number.into()),
+        )),
+        _ => Ok(Value::String(value.to_owned())),
+    }
+}
+
+fn insert_field(
+    object: &mut Map<String, Value>,
+    path: &str,
+    value: Value,
+    repeated: bool,
+) -> Result<(), GatewayError> {
+    let invalid = || GatewayError::invalid("DUPLICATE_REQUEST_FIELD");
+    if let Some((head, tail)) = path.split_once('.') {
+        let nested = object
+            .entry(head.to_owned())
+            .or_insert_with(|| Value::Object(Map::new()));
+        return insert_field(
+            nested.as_object_mut().ok_or_else(invalid)?,
+            tail,
+            value,
+            repeated,
+        );
+    }
+    if repeated {
+        let values = object
+            .entry(path.to_owned())
+            .or_insert_with(|| Value::Array(Vec::new()));
+        values.as_array_mut().ok_or_else(invalid)?.push(value);
+    } else if object.contains_key(path) {
+        return Err(invalid());
+    } else {
+        object.insert(path.to_owned(), value);
+    }
+    Ok(())
+}
+
+pub fn encode_json(message: &DynamicMessage) -> Result<Value, serde_json::Error> {
+    message.serialize_with_options(
+        serde_json::value::Serializer,
+        &SerializeOptions::new()
+            .use_proto_field_name(true)
+            .stringify_64_bit_integers(false),
+    )
+}
+
+pub async fn call(
+    binding: &Binding,
+    upstream: Channel,
+    message: DynamicMessage,
+    metadata: MetadataMap,
+    request_headers: &HeaderMap,
+) -> Result<Response, GatewayError> {
+    let mut grpc = Grpc::new(upstream);
+    grpc.ready()
+        .await
+        .map_err(|_| GatewayError::from_rpc(Status::unavailable("upstream unavailable")))?;
+    let path = PathAndQuery::try_from(binding.rpc_path()).map_err(|_| invalid_response())?;
+    let mut request = Request::new(Bytes::from(message.encode_to_vec()));
+    *request.metadata_mut() = metadata;
+    if !binding.rpc.is_server_streaming() {
+        request.set_timeout(binding.deadline());
+    }
+    if binding.rpc.is_server_streaming() {
+        let response = grpc
+            .server_streaming(request, path, BytesCodec)
+            .await
+            .map_err(GatewayError::from_rpc)?;
+        stream_response(binding, response, request_headers).await
+    } else {
+        let response = grpc
+            .unary(request, path, BytesCodec)
+            .await
+            .map_err(GatewayError::from_rpc)?;
+        unary_response(binding, response, request_headers)
+    }
+}
+
+fn unary_response(
+    binding: &Binding,
+    response: tonic::Response<Bytes>,
+    request: &HeaderMap,
+) -> Result<Response, GatewayError> {
+    let (metadata, data, _) = response.into_parts();
+    let headers = response_headers(&metadata)?;
+    if let Some(response) = not_modified(binding, request, &headers) {
+        return Ok(response);
+    }
+    let mut response = match binding.options.response() {
+        Mode::Json => Json(json_data(binding, data)?).into_response(),
+        Mode::HttpBody => {
+            let body = HttpBody::decode(data).map_err(|_| invalid_response())?;
+            binary_response(&body.content_type, Body::from(body.data))?
+        }
+        Mode::HttpRedirect => {
+            redirect_response(HttpRedirect::decode(data).map_err(|_| invalid_response())?)?
+        }
+        _ => return Err(invalid_response()),
+    };
+    response.headers_mut().extend(headers);
+    Ok(response)
+}
+
+async fn stream_response(
+    binding: &Binding,
+    response: tonic::Response<tonic::Streaming<Bytes>>,
+    request: &HeaderMap,
+) -> Result<Response, GatewayError> {
+    let (metadata, mut stream, _) = response.into_parts();
+    let headers = response_headers(&metadata)?;
+    if let Some(response) = not_modified(binding, request, &headers) {
+        return Ok(response);
+    }
+    let mut response = match binding.options.response() {
+        Mode::Sse => {
+            let binding = binding.clone();
+            Sse::new(stream.map(move |item| {
+                let event = match item {
+                    Ok(bytes) => Event::default()
+                        .json_data(json_data(&binding, bytes).map_err(|_| "invalid SSE payload")?)
+                        .map_err(|_| "invalid SSE payload")?,
+                    Err(status) => {
+                        let error = GatewayError::from_rpc(status);
+                        Event::default().event("error").data(error.reason)
+                    }
+                };
+                Ok::<_, &'static str>(event)
+            }))
+            .into_response()
+        }
+        Mode::HttpBodyStream => {
+            let first = stream
+                .message()
+                .await
+                .map_err(GatewayError::from_rpc)?
+                .ok_or_else(invalid_response)?;
+            let body = HttpBody::decode(first).map_err(|_| invalid_response())?;
+            if let Some(redirect) = streaming_redirect(&body)? {
+                redirect_response(redirect)?
+            } else {
+                let content_type = body.content_type.clone();
+                let chunks = stream.map(move |item| {
+                    let bytes =
+                        item.map_err(|_| std::io::Error::other("upstream download interrupted"))?;
+                    let part = HttpBody::decode(bytes).map_err(std::io::Error::other)?;
+                    if part
+                        .extensions
+                        .iter()
+                        .any(|ext| ext.type_url == REDIRECT_TYPE)
+                        || (!part.content_type.is_empty() && part.content_type != content_type)
+                    {
+                        return Err(std::io::Error::other("invalid upstream download frame"));
+                    }
+                    Ok(Bytes::from(part.data))
+                });
+                let chunks = futures_util::stream::once(async move { Ok(Bytes::from(body.data)) })
+                    .chain(chunks);
+                binary_response(&body.content_type, Body::from_stream(chunks))?
+            }
+        }
+        _ => return Err(invalid_response()),
+    };
+    response.headers_mut().extend(headers);
+    Ok(response)
+}
+
+fn json_data(binding: &Binding, payload: Bytes) -> Result<Value, GatewayError> {
+    let message =
+        DynamicMessage::decode(binding.rpc.output(), payload).map_err(|_| invalid_response())?;
+    let value = encode_json(&message).map_err(|_| invalid_response())?;
+    if binding.response_body.is_empty() {
+        return Ok(value);
+    }
+    Ok(binding
+        .response_body
+        .split('.')
+        .try_fold(&value, |inner, field| inner.get(field))
+        .cloned()
+        .unwrap_or(Value::Null))
+}
+
+const REDIRECT_TYPE: &str = "type.googleapis.com/flare.gateway.v1.HttpRedirect";
+
+fn streaming_redirect(body: &HttpBody) -> Result<Option<HttpRedirect>, GatewayError> {
+    let mut redirects = body
+        .extensions
+        .iter()
+        .filter(|ext| ext.type_url == REDIRECT_TYPE);
+    let Some(ext) = redirects.next() else {
+        return Ok(None);
+    };
+    let redirect = HttpRedirect::decode(ext.value.as_slice()).map_err(|_| invalid_response())?;
+    if redirects.next().is_some() || !body.data.is_empty() || redirect.status != 307 {
+        return Err(invalid_response());
+    }
+    Ok(Some(redirect))
+}
+
+fn redirect_response(redirect: HttpRedirect) -> Result<Response, GatewayError> {
+    let status = match redirect.status {
+        307 => StatusCode::TEMPORARY_REDIRECT,
+        308 => StatusCode::PERMANENT_REDIRECT,
+        _ => return Err(invalid_response()),
+    };
+    let uri: http::Uri = redirect.location.parse().map_err(|_| invalid_response())?;
+    let absolute = matches!(uri.scheme_str(), Some("http" | "https")) && uri.authority().is_some();
+    let relative = redirect.location.starts_with('/') && !redirect.location.starts_with("//");
+    if (!absolute && !relative) || redirect.location.contains('\\') {
+        return Err(invalid_response());
+    }
+    let target = HeaderValue::from_str(&redirect.location).map_err(|_| invalid_response())?;
+    Ok((status, [(LOCATION, target)]).into_response())
+}
+
+fn binary_response(content_type: &str, body: Body) -> Result<Response, GatewayError> {
+    if content_type.is_empty() {
+        return Err(invalid_response());
+    }
+    let content_type = HeaderValue::from_str(content_type).map_err(|_| invalid_response())?;
+    Ok(([(CONTENT_TYPE, content_type)], body).into_response())
+}
+
+fn response_headers(metadata: &MetadataMap) -> Result<HeaderMap, GatewayError> {
+    let mut headers = HeaderMap::new();
+    for (source, header) in [
+        ("x-flare-etag", ETAG),
+        ("content-disposition", CONTENT_DISPOSITION),
+    ] {
+        let mut values = metadata.get_all(source).iter();
+        if let Some(value) = values.next() {
+            if values.next().is_some() {
+                return Err(invalid_response());
+            }
+            headers.insert(
+                header,
+                HeaderValue::from_bytes(value.as_encoded_bytes())
+                    .map_err(|_| invalid_response())?,
+            );
+        }
+    }
+    Ok(headers)
+}
+
+fn not_modified(binding: &Binding, request: &HeaderMap, response: &HeaderMap) -> Option<Response> {
+    if !matches!(binding.method, http::Method::GET | http::Method::HEAD) {
+        return None;
+    }
+    let etag = response.get(ETAG)?.to_str().ok()?;
+    let compare = |tag: &str| tag.strip_prefix("W/").unwrap_or(tag).to_owned();
+    let matches = request
+        .get_all(IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .any(|value| {
+            value.trim() == "*"
+                || value
+                    .split(',')
+                    .any(|tag| compare(tag.trim()) == compare(etag))
+        });
+    matches.then(|| (StatusCode::NOT_MODIFIED, response.clone()).into_response())
+}
+
+fn invalid_response() -> GatewayError {
+    GatewayError::new(
+        StatusCode::BAD_GATEWAY,
+        "INVALID_UPSTREAM_RESPONSE",
+        "invalid upstream response",
+    )
+}
+
+#[derive(Clone, Copy)]
+pub struct BytesCodec;
+
+impl Codec for BytesCodec {
+    type Encode = Bytes;
+    type Decode = Bytes;
+    type Encoder = Self;
+    type Decoder = Self;
+
+    fn encoder(&mut self) -> Self::Encoder {
+        *self
+    }
+    fn decoder(&mut self) -> Self::Decoder {
+        *self
+    }
+}
+
+impl Encoder for BytesCodec {
+    type Item = Bytes;
+    type Error = Status;
+
+    fn encode(&mut self, item: Self::Item, dst: &mut EncodeBuf<'_>) -> Result<(), Status> {
+        dst.put(item);
+        Ok(())
+    }
+}
+
+impl Decoder for BytesCodec {
+    type Item = Bytes;
+    type Error = Status;
+
+    fn decode(&mut self, src: &mut DecodeBuf<'_>) -> Result<Option<Self::Item>, Status> {
+        Ok(Some(src.copy_to_bytes(src.remaining())))
+    }
+}

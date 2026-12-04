@@ -20,6 +20,8 @@ use super::key_set::{
 };
 use super::store::TokenStore;
 
+mod context_wire;
+
 type HmacSha256 = Hmac<Sha256>;
 type HmacSha384 = Hmac<Sha384>;
 type HmacSha512 = Hmac<Sha512>;
@@ -559,42 +561,6 @@ impl SignedContextSigner {
     pub fn kid(&self) -> Option<&str> {
         self.1.as_deref()
     }
-
-    pub fn sign(&self, identity: &SignedContextIdentity) -> Result<String> {
-        identity.validate()?;
-        let key = self
-            .0
-            .encoding_key
-            .as_ref()
-            .ok_or_else(|| anyhow!("public-key verifier cannot sign tokens"))?;
-        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-        let claims = SignedContextClaims {
-            sub: identity.actor_id.clone(),
-            iss: INTERNAL_CONTEXT_ISSUER.to_owned(),
-            aud: self.2.clone(),
-            token_use: self.3.clone(),
-            iat: now,
-            exp: now + INTERNAL_CONTEXT_TTL_SECS,
-            jti: Uuid::new_v4().to_string(),
-            actor_type: identity.actor_type,
-            actor_id: identity.actor_id.clone(),
-            app_id: identity.app_id.clone(),
-            roles: identity.roles.clone(),
-            credential_id: identity.credential_id.clone(),
-            request_id: identity.request_id.clone(),
-            tenant_id: identity.tenant_id.clone(),
-            tenant_scope: identity.tenant_scope.clone(),
-            permission: identity.permission.clone(),
-            perm_version: identity.perm_version,
-            trace_id: identity.trace_id.clone(),
-            session_id: identity.session_id.clone(),
-            reason: identity.reason.clone(),
-            kid: String::new(),
-        };
-        let mut header = Header::new(Algorithm::EdDSA);
-        header.kid = self.1.clone();
-        Ok(encode(&header, &claims, key)?)
-    }
 }
 
 /// Public-key-only verifier over a [`KeySet`]. Construction never grants signing capability.
@@ -650,54 +616,6 @@ impl SignedContextVerifier {
 
     pub fn key_set(&self) -> &KeySet {
         &self.keys
-    }
-
-    pub fn verify(&self, token: &str) -> Result<SignedContextClaims> {
-        let header = jsonwebtoken::decode_header(token)?;
-        if header.alg != Algorithm::EdDSA {
-            return Err(anyhow!("invalid signed context algorithm"));
-        }
-        let kid = header.kid.as_deref();
-        if let Some(kid) = kid
-            && !valid_kid(kid)
-        {
-            return Err(anyhow!("invalid signed context key id"));
-        }
-        let key = self
-            .keys
-            .resolve(kid)
-            .ok_or_else(|| anyhow!("unknown signed context key id"))?;
-        let mut validation = Validation::new(Algorithm::EdDSA);
-        validation.set_issuer(&[INTERNAL_CONTEXT_ISSUER]);
-        validation.set_audience(&[&self.audience]);
-        validation.set_required_spec_claims(&[
-            "sub",
-            "iss",
-            "aud",
-            "token_use",
-            "iat",
-            "exp",
-            "jti",
-            "actor_type",
-            "actor_id",
-            "app_id",
-            "roles",
-            "request_id",
-        ]);
-        validation.leeway = 0;
-        let mut claims = decode::<SignedContextClaims>(token, key, &validation)?.claims;
-        claims.kid = kid.unwrap_or(LEGACY_KID).to_owned();
-        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-        claims.validate(now, &self.audience, &self.token_use)?;
-        if claims.actor_type == SignedActorType::Staff
-            && let Some(allowed) = &self.staff_kids
-            && !allowed.iter().any(|accepted| accepted == &claims.kid)
-        {
-            return Err(anyhow!(
-                "staff context signed by a key id this service does not accept"
-            ));
-        }
-        Ok(claims)
     }
 }
 

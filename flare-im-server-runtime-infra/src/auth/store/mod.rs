@@ -3,8 +3,10 @@ use std::time::Duration;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "redis-auth")]
 pub mod redis;
 
+#[cfg(feature = "redis-auth")]
 pub use redis::RedisTokenStore;
 
 /// App-scoped gateway disconnect command. Never accept a bare user ID as a

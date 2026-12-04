@@ -98,12 +98,14 @@ impl From<anyhow::Error> for FlareError {
 // redis 错误转换支持
 // ============================================================
 
+#[cfg(feature = "redis")]
 impl From<redis::RedisError> for FlareError {
     fn from(err: redis::RedisError) -> Self {
         FlareError::system(format!("Redis error: {}", err))
     }
 }
 
+#[cfg(feature = "postgres")]
 impl From<sqlx::Error> for FlareError {
     fn from(err: sqlx::Error) -> Self {
         FlareError::localized(ErrorCode::DatabaseError, format!("database error: {err}"))

@@ -13,7 +13,8 @@ all-features = true
 
 [features]
 # 默认功能
-default = ["kv", "auth", "telemetry"]
+default = ["kv", "auth", "telemetry", "redis-auth"]
+redis-auth = ["dep:redis"]
 
 # KV 存储
 kv = []
@@ -65,7 +66,7 @@ uuid = { workspace = true }
 
 # ===== KV 存储 =====
 etcd-client = { workspace = true }
-redis = { workspace = true }
+redis = { workspace = true, optional = true }
 sqlx = { workspace = true, optional = true }
 
 # ===== 认证 =====

@@ -12,7 +12,9 @@ repository.workspace = true
 all-features = true
 
 [features]
-default = []
+default = ["postgres", "redis"]
+postgres = ["dep:sqlx"]
+redis = ["dep:redis"]
 # Protobuf 错误桥接：FlareError ↔ flare_proto ErrorDetail，gRPC Status details 携带结构化错误
 proto = ["dep:flare-proto", "dep:bytes"]
 
@@ -46,8 +48,8 @@ chrono = { workspace = true }
 uuid = { workspace = true }
 
 # 存储 (用于错误转换)
-redis = { workspace = true }
-sqlx = { workspace = true }
+redis = { workspace = true, optional = true }
+sqlx = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio-test = "0.4"
