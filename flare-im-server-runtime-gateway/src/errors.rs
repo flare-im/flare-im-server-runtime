@@ -6,9 +6,18 @@ use flare_grpc_proto::google::rpc::{ErrorInfo, Status as RpcStatus};
 use flare_im_server_runtime_transport::http::response::ApiResponse;
 use http::StatusCode;
 use prost::Message;
+use serde::Serialize;
+use std::collections::BTreeMap;
 use tonic::{Code, Status};
 
 const ERROR_INFO: &str = "type.googleapis.com/google.rpc.ErrorInfo";
+const MAX_PARAMS_BYTES: usize = 4096;
+
+#[derive(Debug, Serialize)]
+struct LocalizedFault {
+    message_key: String,
+    params: BTreeMap<String, String>,
+}
 
 #[derive(Debug)]
 pub struct GatewayError {
@@ -16,6 +25,7 @@ pub struct GatewayError {
     pub reason: String,
     pub message: String,
     pub(crate) retryable: Option<bool>,
+    localized: Option<LocalizedFault>,
 }
 
 impl GatewayError {
@@ -25,6 +35,7 @@ impl GatewayError {
             reason: reason.into(),
             message: message.into(),
             retryable: None,
+            localized: None,
         }
     }
 
@@ -35,6 +46,24 @@ impl GatewayError {
     /// Construct the rich status emitted by services on the gateway boundary.
     pub fn rpc_status(code: Code, reason: impl Into<String>, public_message: &str) -> Status {
         Self::rpc_status_with_metadata(code, reason.into(), public_message, Default::default())
+    }
+
+    /// Forward a bounded, client-facing business error without changing the HTTP machine reason.
+    pub fn rpc_fault_status(
+        code: Code,
+        message_key: &str,
+        params: BTreeMap<String, String>,
+    ) -> Status {
+        let mut metadata = std::collections::HashMap::new();
+        if valid_message_key(message_key) {
+            metadata.insert("message_key".to_owned(), message_key.to_owned());
+            if let Ok(encoded) = serde_json::to_string(&params)
+                && encoded.len() <= MAX_PARAMS_BYTES
+            {
+                metadata.insert("params".to_owned(), encoded);
+            }
+        }
+        Self::rpc_status_with_metadata(code, String::new(), "", metadata)
     }
 
     /// The deployment must change before the service can handle a request.
@@ -126,6 +155,11 @@ impl GatewayError {
             (Code::Unavailable, Some("502")) => StatusCode::BAD_GATEWAY,
             _ => http,
         };
+        let localized = if http.is_client_error() {
+            info.as_ref().and_then(localized_fault)
+        } else {
+            None
+        };
         let reason = info.map(|info| info.reason).filter(|reason| {
             !reason.is_empty()
                 && reason.len() <= 63
@@ -133,15 +167,51 @@ impl GatewayError {
                     .bytes()
                     .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
         });
-        let message = if reason.is_none() || http.is_server_error() || status.message().is_empty() {
+        let message = if let Some(fault) = &localized {
+            fault.message_key.as_str()
+        } else if reason.is_none() || http.is_server_error() || status.message().is_empty() {
             http.canonical_reason().unwrap_or(default_reason)
         } else {
             status.message()
         };
         let mut error = Self::new(http, reason.as_deref().unwrap_or(default_reason), message);
         error.retryable = retryable;
+        error.localized = localized;
         error
     }
+}
+
+fn valid_message_key(value: &str) -> bool {
+    value.starts_with("error.")
+        && value.len() <= 128
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+}
+
+fn localized_fault(info: &ErrorInfo) -> Option<LocalizedFault> {
+    let message_key = info
+        .metadata
+        .get("message_key")
+        .filter(|key| valid_message_key(key))?;
+    let params = info
+        .metadata
+        .get("params")
+        .filter(|encoded| encoded.len() <= MAX_PARAMS_BYTES)
+        .and_then(|encoded| serde_json::from_str::<BTreeMap<String, String>>(encoded).ok())
+        .unwrap_or_default();
+    Some(LocalizedFault {
+        message_key: message_key.clone(),
+        params,
+    })
+}
+
+#[derive(Serialize)]
+struct GatewayErrorEnvelope {
+    #[serde(flatten)]
+    response: ApiResponse<()>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<LocalizedFault>,
 }
 
 impl IntoResponse for GatewayError {
@@ -150,8 +220,14 @@ impl IntoResponse for GatewayError {
             self.reason.as_str(),
             "AUTH_MATERIAL_NOT_READY" | "AUTH_MATERIAL_STALE"
         );
-        let envelope =
-            ApiResponse::<()>::error(i32::from(self.status.as_u16()), self.reason, self.message);
+        let envelope = GatewayErrorEnvelope {
+            response: ApiResponse::<()>::error(
+                i32::from(self.status.as_u16()),
+                self.reason,
+                self.message,
+            ),
+            error: self.localized,
+        };
         let mut response = (self.status, Json(envelope)).into_response();
         if retry {
             response.headers_mut().insert(
@@ -160,5 +236,45 @@ impl IntoResponse for GatewayError {
             );
         }
         response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::to_bytes;
+    use serde_json::{Value, json};
+
+    #[tokio::test]
+    async fn the_http_error_preserves_public_fault_parameters_and_machine_reason() {
+        let status = GatewayError::rpc_fault_status(
+            Code::Aborted,
+            "error.resource.conflict",
+            BTreeMap::from([("revision".to_owned(), "9007199254740993".to_owned())]),
+        );
+        let response = GatewayError::from_rpc(status).into_response();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 8192).await.unwrap()).unwrap();
+        assert_eq!(body["reason"], "CONFLICT");
+        assert_eq!(
+            body["error"],
+            json!({
+                "message_key": "error.resource.conflict",
+                "params": { "revision": "9007199254740993" },
+            })
+        );
+    }
+
+    #[test]
+    fn service_failures_do_not_forward_business_metadata() {
+        let status = GatewayError::rpc_fault_status(
+            Code::Unavailable,
+            "error.resource.unavailable",
+            BTreeMap::from([("detail".to_owned(), "unavailable".to_owned())]),
+        );
+        let error = GatewayError::from_rpc(status);
+        assert!(error.localized.is_none());
+        assert_eq!(error.reason, "UNAVAILABLE");
     }
 }
