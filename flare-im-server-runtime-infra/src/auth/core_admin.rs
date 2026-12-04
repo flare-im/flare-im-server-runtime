@@ -155,12 +155,6 @@ use permission::*;
 
 /// The Core admin surface. Query POSTs are reads by contract (the body is a filter).
 pub const ROUTES: &[CoreAdminRoute] = &[
-    read("GET", "/auth/check", GATEWAY_READ),
-    read("GET", "/capabilities", GATEWAY_READ),
-    read("GET", "/gateway/health", GATEWAY_READ),
-    read("GET", "/gateway/upstreams", GATEWAY_READ),
-    read("GET", "/gateway/routes", GATEWAY_READ),
-    read("GET", "/gateway/config", GATEWAY_READ),
     read("POST", "/messages/query", MESSAGES_READ),
     read("POST", "/messages/write-ledger/query", MESSAGES_READ),
     write("POST", "/messages/export", MESSAGES_EXPORT),
@@ -460,15 +454,11 @@ mod tests {
     }
 
     #[test]
-    fn every_permission_code_is_used_and_unique() {
+    fn permission_codes_are_unique_and_routes_use_declared_codes() {
         let mut seen = std::collections::BTreeSet::new();
         for code in permission::ALL {
             assert!(seen.insert(*code), "duplicate {code}");
             assert!(code.starts_with("core:"), "{code}");
-            assert!(
-                ROUTES.iter().any(|route| route.permission == *code),
-                "{code} is not used by any route"
-            );
         }
         for route in ROUTES {
             assert!(

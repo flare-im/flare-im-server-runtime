@@ -193,6 +193,7 @@ fn operation(
     }
     let mut operation = json!({
         "operationId": id, "x-rpc": entry.rpc, "x-audience": entry.audience,
+        "x-proto-source": binding.rpc.parent_file().name(),
         "x-permission": entry.permission, "x-http-template": binding.path, "x-scope": entry.scope,
         "parameters": parameters, "responses": responses,
     });

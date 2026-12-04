@@ -69,6 +69,7 @@ pub fn inspection_channel(
         upstreams: upstreams
             .into_iter()
             .map(|mut upstream| {
+                upstream.route = redact_origin(&upstream.route).unwrap_or_default();
                 upstream.static_fallback =
                     upstream.static_fallback.as_deref().and_then(redact_origin);
                 upstream
@@ -111,7 +112,7 @@ fn redact_origin(value: &str) -> Option<String> {
     let uri: http::Uri = value.parse().ok()?;
     let scheme = uri
         .scheme_str()
-        .filter(|scheme| matches!(*scheme, "http" | "https"))?;
+        .filter(|scheme| matches!(*scheme, "http" | "https" | "discovery"))?;
     let authority = uri.authority()?;
     // Only a host and optional port. Never echo credentials or a URL tail.
     if authority.as_str().contains('@') {

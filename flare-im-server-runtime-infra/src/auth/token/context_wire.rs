@@ -4,6 +4,10 @@ use super::{
     SignedContextVerifier, SystemTime, UNIX_EPOCH, Uuid, Validation, decode, encode, valid_kid,
 };
 use anyhow::{Result, anyhow, ensure};
+use ed25519_dalek::{
+    SigningKey,
+    pkcs8::{DecodePrivateKey, EncodePublicKey},
+};
 
 #[derive(Clone, Copy)]
 struct Target<'a> {
@@ -33,6 +37,24 @@ impl<'a> Target<'a> {
 }
 
 impl SignedContextSigner {
+    /// Construct a signer and the public-key-only verifier for a process-local recipient.
+    pub fn local_pair(material: &str, kid: &str) -> Result<(Self, SignedContextVerifier)> {
+        let document = super::key_document(material)?;
+        let key = if document.starts_with(b"-----BEGIN ") {
+            SigningKey::from_pkcs8_pem(std::str::from_utf8(&document)?)
+        } else {
+            SigningKey::from_pkcs8_der(&document)
+        }
+        .map_err(|_| anyhow!("invalid Ed25519 private key"))?;
+        let public = key.verifying_key().to_public_key_pem(Default::default())?;
+        let mut keys = super::KeySet::empty();
+        keys.insert(kid, &public)?;
+        Ok((
+            Self::from_private_key(material)?.with_kid(kid)?,
+            SignedContextVerifier::from_key_set(keys).require_staff_kid([kid]),
+        ))
+    }
+
     pub fn sign(&self, identity: &SignedContextIdentity) -> Result<String> {
         self.sign_target(identity, None)
     }
