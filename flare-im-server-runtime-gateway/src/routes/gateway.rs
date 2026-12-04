@@ -41,7 +41,7 @@ pub struct Gateway {
     audiences: Vec<Audience>,
     upstream: HashMap<Audience, AudienceConfig>,
     passthrough: Vec<Passthrough>,
-    catalog: Catalog,
+    openapi: serde_json::Value,
 }
 
 impl Gateway {
@@ -86,14 +86,23 @@ impl Gateway {
                 .any(|pair| pair[0].prefix() == pair[1].prefix()),
             "duplicate passthrough prefix"
         );
-        let catalog = Catalog::new(&routes, &audiences)?;
+        let openapi = Catalog::new(&routes, &audiences)?.openapi().clone();
         Ok(Self {
             routes,
             audiences,
             upstream,
             passthrough,
-            catalog,
+            openapi,
         })
+    }
+
+    /// Extend the served route catalogue with the configured passthrough surface.
+    pub fn extend_openapi(
+        mut self,
+        extend: impl FnOnce(&mut serde_json::Value) -> Result<()>,
+    ) -> Result<Self> {
+        extend(&mut self.openapi)?;
+        Ok(self)
     }
 
     pub fn router(self) -> Router {
@@ -126,7 +135,7 @@ pub fn metrics_router(registry: Registry) -> Router {
 }
 
 async fn openapi(State(gateway): State<Arc<Gateway>>) -> Json<serde_json::Value> {
-    Json(gateway.catalog.openapi().clone())
+    Json(gateway.openapi.clone())
 }
 
 async fn dispatch(State(gateway): State<Arc<Gateway>>, request: Request) -> Response {
