@@ -163,7 +163,13 @@ impl Gateway {
         )
         .await;
         let result = match response {
-            Ok(Ok(response)) => {
+            Ok(Ok(mut response)) => {
+                if binding.options.audience() == Audience::Staff {
+                    response.headers_mut().insert(
+                        http::header::CACHE_CONTROL,
+                        http::HeaderValue::from_static("no-store"),
+                    );
+                }
                 ticket.settle(Outcome::Success);
                 return Ok(hold_permit(response, permit));
             }

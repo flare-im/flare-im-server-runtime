@@ -103,7 +103,7 @@ Core 侧与 IM Server `flare-im-common::auth` 同一规则：
 
 ```rust,ignore
 use flare_im_server_runtime::{require_staff_permission, require_staff_permission_any, staff_claims};
-use flare_im_server_runtime_infra::auth::core_admin::permission;
+use flare_im_server_runtime_infra::auth::management::permission;
 
 let claims = require_staff_permission(&ctx, permission::USERS_KICK)?;
 // 未验签上下文 UNAUTHENTICATED；非 Staff 或 permission 不符 PERMISSION_DENIED。
@@ -111,8 +111,5 @@ let claims = require_staff_permission(&ctx, permission::USERS_KICK)?;
 
 ### Core 管理路由契约
 
-`flare_im_server_runtime_infra::auth::core_admin` 是 Core 管理面的路由表：每条路由的方法、相对管理根的路径
-模式、权限码（`core:conversations:read`、`core:users:kick`、`core:hooks:write` 等）、是否写、
-是否仅平台员工。IM Server 网关 admin 分区用 `resolve(method, path)` 决定要签进 Staff 上下文的权限码，
-Core admin-gateway 用同一张表校验收到的码；两端共用一份，不会漂移。
-
+Core 管理路由来自 protobuf 描述集。HTTP 网关按路由选项校验签名权限与作用域，被调服务复验收到的 RPC。
+权限词表位于 `auth::management::permission`，路由清单由工具包生成。

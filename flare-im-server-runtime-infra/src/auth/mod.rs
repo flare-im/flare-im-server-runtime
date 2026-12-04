@@ -1,7 +1,7 @@
 pub mod api_key;
 pub mod api_key_policy;
 pub mod composite;
-pub mod core_admin;
+pub mod management;
 pub mod credential_budget;
 pub mod credential_snapshot;
 pub mod credential_verifier;

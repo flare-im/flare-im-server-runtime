@@ -156,6 +156,20 @@ impl Routes {
         self
     }
 
+    /// Apply deployment ceilings without broadening the limits declared by any route.
+    pub fn with_limits(mut self, max_body_bytes: usize, max_timeout: Option<Duration>) -> Self {
+        let max_body_bytes = u32::try_from(max_body_bytes).unwrap_or(u32::MAX);
+        let timeout_ms =
+            max_timeout.map(|timeout| u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX));
+        for binding in &mut self.bindings {
+            binding.options.max_body_bytes = binding.options.max_body_bytes.min(max_body_bytes);
+            if let Some(timeout_ms) = timeout_ms {
+                binding.options.timeout_ms = binding.options.timeout_ms.min(timeout_ms);
+            }
+        }
+        self
+    }
+
     pub fn bindings(&self) -> &[Binding] {
         &self.bindings
     }
@@ -170,7 +184,10 @@ impl Routes {
             if binding.method != method || !audiences.contains(&binding.options.audience()) {
                 return None;
             }
-            binding.template.bind(path).map(|params| (binding, params))
+            binding
+                .template
+                .bind(path, binding.options.audience())
+                .map(|params| (binding, params))
         })
     }
 }
@@ -422,6 +439,16 @@ impl PermissionPattern {
     }
 }
 
+/// Identifier alphabet for one management path segment.
+pub fn valid_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && !matches!(value, "." | "..")
+        && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b':' | b'+')
+        })
+}
+
 fn valid_permission_segment(value: &str) -> bool {
     !value.is_empty()
         && value
@@ -465,6 +492,7 @@ pub(crate) struct Template {
     regex: Regex,
     signature: String,
     pub(crate) fields: Vec<String>,
+    single_segment: Vec<bool>,
     specificity: Vec<u8>,
 }
 
@@ -475,6 +503,7 @@ impl Template {
             .context("template requires an absolute path")?;
         let mut pattern = String::from("^");
         let mut fields = Vec::new();
+        let mut single_segment = Vec::new();
         let mut specificity = Vec::new();
         let mut signature = String::new();
         while !input.is_empty() {
@@ -498,6 +527,7 @@ impl Template {
                     "duplicate path field"
                 );
                 fields.push(field.to_owned());
+                single_segment.push(value == "*");
                 signature.push_str(value);
                 pattern.push('(');
                 let mut parts = value.split('/').peekable();
@@ -549,11 +579,12 @@ impl Template {
             regex: Regex::new(&pattern)?,
             signature,
             fields,
+            single_segment,
             specificity,
         })
     }
 
-    fn bind(&self, path: &str) -> Option<Vec<(String, String)>> {
+    fn bind(&self, path: &str, audience: Audience) -> Option<Vec<(String, String)>> {
         let captures = self.regex.captures(path)?;
         self.fields
             .iter()
@@ -563,6 +594,19 @@ impl Template {
                 let decoded = percent_decode_str(value).decode_utf8().ok()?;
                 if decoded.chars().any(char::is_control) {
                     return None;
+                }
+                if audience == Audience::Staff && self.single_segment[index] {
+                    let id = decoded.as_ref();
+                    let normalized_version;
+                    let identifier = if name == "version" && id.contains('+') {
+                        normalized_version = id.replace('+', "-");
+                        &normalized_version
+                    } else {
+                        id
+                    };
+                    if matches!(id, "." | "..") || !valid_identifier(identifier) {
+                        return None;
+                    }
                 }
                 Some((name.clone(), decoded.into_owned()))
             })

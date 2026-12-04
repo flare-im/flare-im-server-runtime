@@ -52,7 +52,9 @@ pub(crate) fn validate_scope(
     }
     match policy.scope() {
         Scope::App
-            if !app.is_empty() && app != "*" && target.is_none_or(|target| target == app) => {}
+            if !app.is_empty() && app != "*"
+                && (actor != SignedActorType::Staff || app != "deployment")
+                && target.is_none_or(|target| target == app) => {}
         Scope::Deployment
             if target.is_none() && (app.is_empty() || (guest && app == "deployment")) => {}
         _ => return Err(Status::permission_denied("application scope mismatch")),

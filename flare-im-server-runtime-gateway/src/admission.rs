@@ -122,7 +122,13 @@ impl Evidence {
         }
         let audit_reason = single_header(headers, "x-audit-reason")?
             .map(|reason| {
-                if reason.len() > 1536 {
+                if reason.len() > 1536
+                    || reason.as_bytes().iter().enumerate().any(|(index, byte)| {
+                        *byte == b'%'
+                            && !reason.as_bytes().get(index + 1..index + 3)
+                                .is_some_and(|digits| digits.iter().all(u8::is_ascii_hexdigit))
+                    })
+                {
                     return Err(GatewayError::invalid("INVALID_AUDIT_REASON"));
                 }
                 let decoded = percent_decode_str(reason)

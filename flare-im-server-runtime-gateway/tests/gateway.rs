@@ -85,6 +85,17 @@ fn routes() -> Routes {
 }
 
 #[test]
+fn deployment_ceilings_can_only_reduce_route_limits() {
+    let declared = routes();
+    let limited = declared.clone().with_limits(128, Some(Duration::from_millis(250)));
+    assert_eq!(limited.digest(), declared.digest());
+    for (original, bounded) in declared.bindings().iter().zip(limited.bindings()) {
+        assert_eq!(bounded.options.max_body_bytes, original.options.max_body_bytes.min(128));
+        assert_eq!(bounded.deadline(), original.deadline().min(Duration::from_millis(250)));
+    }
+}
+
+#[test]
 fn protobuf_jstype_preserves_exact_integers_in_json_and_openapi() {
     let pool = DescriptorPool::decode(descriptors()).unwrap();
     let result = pool.get_message_by_name("example.v1.Result").unwrap();

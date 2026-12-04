@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use flare_grpc_proto::flare::gateway::v1::route::{Audience, Auth, Requirement, Response, Scope};
+use flare_grpc_proto::flare::gateway::v1::route::{Audience, Auth, Kind as OperationKind, Requirement, Response, Scope};
 use prost_reflect::{FieldDescriptor, Kind, MessageDescriptor};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -15,6 +15,7 @@ pub struct CatalogEntry {
     pub rpc: String,
     pub audience: &'static str,
     pub scope: &'static str,
+    pub kind: &'static str,
     pub permission: String,
     pub audit_reason_required: bool,
     pub idempotency_required: bool,
@@ -66,6 +67,7 @@ impl Catalog {
                 audience,
                 scope,
                 permission: options.permission.clone(),
+                kind: if options.kind() == OperationKind::Command { "command" } else { "query" },
                 audit_reason_required: options.audit_reason() == Requirement::Required,
                 idempotency_required: options.idempotency() == Requirement::Required,
             };
@@ -195,6 +197,8 @@ fn operation(
         "operationId": id, "x-rpc": entry.rpc, "x-audience": entry.audience,
         "x-proto-source": binding.rpc.parent_file().name(),
         "x-permission": entry.permission, "x-http-template": binding.path, "x-scope": entry.scope,
+        "x-kind": entry.kind, "x-audit-reason-required": entry.audit_reason_required,
+        "x-idempotency-required": entry.idempotency_required,
         "parameters": parameters, "responses": responses,
     });
     if binding.options.auth() == Auth::Required {
