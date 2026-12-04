@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     convert::Infallible,
     future::Future,
-    net::{IpAddr, SocketAddr},
+    net::SocketAddr,
     pin::Pin,
     process::Command,
     sync::{Arc, OnceLock},
@@ -29,7 +29,7 @@ use flare_grpc_proto::{
 use flare_im_server_runtime_gateway::{
     AudienceConfig, Gateway,
     admission::{Budget, BudgetConfig},
-    auth::{ApiKeyProvider, AuthProvider, AuthRequest, Issuer, SignedStaffProvider},
+    auth::{ApiKeyProvider, AuthProvider, AuthRequest, ExchangeRequest, Issuer, SignedStaffProvider},
     catalog::Catalog,
     context::RpcContextLayer,
     errors::GatewayError,
@@ -346,12 +346,12 @@ impl AuthProvider for ExchangeFixture {
 
     fn exchange_request(
         &self,
-        _binding: &Binding,
-        headers: &HeaderMap,
-        peer: Option<IpAddr>,
+        request: ExchangeRequest<'_>,
     ) -> Result<HeaderMap, GatewayError> {
-        assert_eq!(peer, Some("127.0.0.1".parse().unwrap()));
-        let name = if headers.contains_key("x-test-forbidden-output") {
+        assert_eq!(request.peer_ip, Some("127.0.0.1".parse().unwrap()));
+        assert_eq!(request.identity.actor_id, "user-a");
+        assert_eq!(request.identity.app_id, "app-a");
+        let name = if request.headers.contains_key("x-test-forbidden-output") {
             "x-flare-ctx"
         } else {
             "x-gateway-exchange-fixture"
