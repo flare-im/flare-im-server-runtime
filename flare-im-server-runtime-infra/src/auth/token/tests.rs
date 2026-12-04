@@ -141,6 +141,24 @@ fn staff_identity_carries_its_grant_and_may_be_platform_scoped() {
 }
 
 #[test]
+fn signed_staff_application_permissions_retain_scope() {
+    let (signer, verifier) = signed_context_services();
+    let staff = SignedContextIdentity::new(SignedActorType::Staff, "staff-a", "app-a", "request")
+        .with_staff_grant(Some("tenant-a".into()), Some("items:read".into()), 9)
+        .with_additional_staff_permissions(vec!["evidence:read".into()]);
+    let claims = verifier.verify(&signer.sign(&staff).unwrap()).unwrap();
+    assert_eq!(claims.app_id, "app-a");
+    assert_eq!(claims.permission.as_deref(), Some("items:read"));
+    assert_eq!(claims.additional_staff_permissions, vec!["evidence:read"]);
+    let platform = SignedContextIdentity::new(SignedActorType::Staff, "staff-a", "", "request")
+        .with_additional_staff_permissions(vec!["evidence:read".into()]);
+    let user = SignedContextIdentity::new(SignedActorType::User, "user-a", "app-a", "request")
+        .with_additional_staff_permissions(vec!["evidence:read".into()]);
+    assert!(signer.sign(&platform).is_err());
+    assert!(signer.sign(&user).is_err());
+}
+
+#[test]
 fn only_staff_may_omit_the_app_or_carry_a_grant() {
     let (signer, _) = signed_context_services();
     for actor_type in [

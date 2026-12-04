@@ -284,6 +284,8 @@ pub struct SignedContextIdentity {
     pub tenant_scope: Option<String>,
     /// Staff only: the permission code the staff gateway matched for this request.
     pub permission: Option<String>,
+    /// Staff only: additional route-declared permissions verified for this application.
+    pub additional_staff_permissions: Vec<String>,
     /// Staff only: the role bundle version the session was authorized against.
     pub perm_version: Option<u64>,
     /// Trace id of the originating request, for log correlation only; never identity.
@@ -316,6 +318,7 @@ impl SignedContextIdentity {
             tenant_id: None,
             tenant_scope: None,
             permission: None,
+            additional_staff_permissions: Vec::new(),
             perm_version: None,
             device_id: None,
             trace_id: None,
@@ -352,6 +355,12 @@ impl SignedContextIdentity {
         self.tenant_id = tenant_id;
         self.permission = permission;
         self.perm_version = Some(perm_version);
+        self
+    }
+
+    /// Bind the subset of declared permissions that the employee holds in this application.
+    pub fn with_additional_staff_permissions(mut self, permissions: Vec<String>) -> Self {
+        self.additional_staff_permissions = permissions;
         self
     }
 
@@ -407,9 +416,20 @@ impl SignedContextIdentity {
                 && self.perm_version.is_none()
                 && self.reason.is_none()
         };
+        let additional = &self.additional_staff_permissions;
+        let additional_ok = additional.is_empty()
+            || (staff
+                && !self.app_id.is_empty()
+                && additional.len() <= 8
+                && additional.iter().all(|code| {
+                    valid(code, 128)
+                        && code.bytes().all(|byte| byte.is_ascii_graphic())
+                        && !code.contains('*')
+                }));
         if !valid(&self.actor_id, 256)
             || !app_ok
             || !grant_ok
+            || !additional_ok
             || !valid(&self.request_id, 128)
             || self
                 .credential_id
@@ -460,6 +480,8 @@ pub struct SignedContextClaims {
     pub tenant_scope: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_staff_permissions: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub perm_version: Option<u64>,
     /// Trace id of the originating request (v4 R3-1); correlation only, never identity.
@@ -491,6 +513,7 @@ impl SignedContextClaims {
             tenant_id: self.tenant_id.clone(),
             tenant_scope: self.tenant_scope.clone(),
             permission: self.permission.clone(),
+            additional_staff_permissions: self.additional_staff_permissions.clone(),
             perm_version: self.perm_version,
             device_id: self.device_id.clone(),
             trace_id: self.trace_id.clone(),

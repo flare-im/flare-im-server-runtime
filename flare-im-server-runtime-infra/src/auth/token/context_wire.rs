@@ -105,6 +105,7 @@ impl SignedContextSigner {
             tenant_id: identity.tenant_id.clone(),
             tenant_scope: identity.tenant_scope.clone(),
             permission: identity.permission.clone(),
+            additional_staff_permissions: identity.additional_staff_permissions.clone(),
             perm_version: identity.perm_version,
             trace_id: identity.trace_id.clone(),
             session_id: identity.session_id.clone(),

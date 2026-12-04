@@ -314,6 +314,7 @@ impl AuthProvider for SignedStaffProvider {
             tenant_scope: claims.tenant_scope,
             permission: claims.permission,
             perm_version: claims.perm_version,
+            additional_staff_permissions: Vec::new(),
             trace_id: claims.trace_id,
             session_id: claims.session_id,
             device_id: claims.device_id,
