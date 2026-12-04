@@ -407,9 +407,15 @@ fn redirect_response(redirect: HttpRedirect) -> Result<Response, GatewayError> {
         _ => return Err(invalid_response()),
     };
     let uri: http::Uri = redirect.location.parse().map_err(|_| invalid_response())?;
-    let absolute = matches!(uri.scheme_str(), Some("http" | "https")) && uri.authority().is_some();
+    let absolute = matches!(uri.scheme_str(), Some("http" | "https"))
+        && uri
+            .authority()
+            .is_some_and(|authority| !authority.as_str().contains('@'));
     let relative = redirect.location.starts_with('/') && !redirect.location.starts_with("//");
-    if (!absolute && !relative) || redirect.location.contains('\\') {
+    if (!absolute && !relative)
+        || redirect.location.len() > 8192
+        || redirect.location.contains('\\')
+    {
         return Err(invalid_response());
     }
     let target = HeaderValue::from_str(&redirect.location).map_err(|_| invalid_response())?;
@@ -506,5 +512,33 @@ impl Decoder for BytesCodec {
 
     fn decode(&mut self, src: &mut DecodeBuf<'_>) -> Result<Option<Self::Item>, Status> {
         Ok(Some(src.copy_to_bytes(src.remaining())))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redirects_allow_absolute_http_and_same_origin_paths_without_credentials() {
+        let redirect = |location: &str| {
+            redirect_response(HttpRedirect {
+                location: location.to_owned(),
+                status: 307,
+            })
+        };
+        for location in ["https://files.example.test/avatar", "/assets/avatar"] {
+            let response = redirect(location).unwrap();
+            assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
+            assert_eq!(response.headers()[LOCATION], location);
+        }
+        for location in [
+            "https://untrusted:secret@files.example.test/avatar",
+            "//files.example.test/avatar",
+            "javascript:bad",
+        ] {
+            assert!(redirect(location).is_err());
+        }
+        assert!(redirect(&format!("/{}", "a".repeat(8192))).is_err());
     }
 }
