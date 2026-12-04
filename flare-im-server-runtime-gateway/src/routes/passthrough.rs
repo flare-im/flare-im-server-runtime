@@ -110,6 +110,7 @@ pub struct Passthrough {
     issuer: Option<Arc<dyn DelegatedTokenIssuer>>,
     staff_signer: Option<SignedContextSigner>,
     budget: Budget,
+    max_response_bytes: usize,
     cache: Mutex<HashMap<(String, String), CachedToken>>,
 }
 
@@ -138,7 +139,8 @@ impl Passthrough {
             "passthrough upstream must be a fixed HTTP origin"
         );
         ensure!(
-            valid_prefix(&config.prefix) && valid_prefix(&config.upstream_prefix),
+            valid_prefix(&config.prefix)
+                && (config.upstream_prefix.is_empty() || valid_prefix(&config.upstream_prefix)),
             "invalid passthrough prefix"
         );
         ensure!(
@@ -185,6 +187,7 @@ impl Passthrough {
             .timeout(config.timeout)
             .build()?;
         Ok(Self {
+            max_response_bytes: config.max_body_bytes,
             config,
             template,
             client,
@@ -194,6 +197,12 @@ impl Passthrough {
             budget,
             cache: Mutex::new(HashMap::new()),
         })
+    }
+
+    pub fn with_max_response_bytes(mut self, limit: usize) -> Result<Self> {
+        ensure!(limit > 0, "invalid passthrough response limit");
+        self.max_response_bytes = limit;
+        Ok(self)
     }
 
     pub fn prefix(&self) -> &str {
@@ -304,7 +313,7 @@ impl Passthrough {
         let headers = copied_headers(upstream.headers(), &self.config.response_headers, false);
         let mut body = Vec::new();
         while let Some(chunk) = upstream.chunk().await.map_err(|_| unavailable())? {
-            if chunk.len() > self.config.max_body_bytes.saturating_sub(body.len()) {
+            if chunk.len() > self.max_response_bytes.saturating_sub(body.len()) {
                 return Err(unavailable());
             }
             body.extend_from_slice(&chunk);

@@ -25,10 +25,10 @@ use prost_types::field_options::JsType;
 use serde_json::{Map, Value, json};
 use tonic::{
     Request, Status,
-    client::Grpc,
+    body::Body as GrpcBody,
+    client::{Grpc, GrpcService},
     codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder},
     metadata::MetadataMap,
-    transport::Channel,
 };
 
 use crate::{
@@ -142,10 +142,15 @@ fn insert_field(
 }
 
 pub fn encode_json(message: &DynamicMessage) -> Result<Value, serde_json::Error> {
+    encode_json_fields(message, false)
+}
+
+fn encode_json_fields(message: &DynamicMessage, emit_defaults: bool) -> Result<Value, serde_json::Error> {
     let mut json = message.serialize_with_options(
         serde_json::value::Serializer,
         &SerializeOptions::new()
             .use_proto_field_name(true)
+            .skip_default_fields(!emit_defaults)
             .stringify_64_bit_integers(false),
     )?;
     stringify_exact_integers(&message.descriptor(), &mut json);
@@ -200,14 +205,18 @@ fn stringify_field(field: &FieldDescriptor, value: &mut Value) {
     }
 }
 
-pub async fn call(
+pub async fn call<T>(
     binding: &Binding,
-    upstream: Channel,
+    upstream: T,
     message: DynamicMessage,
     metadata: MetadataMap,
     request_headers: &HeaderMap,
     auth: &dyn crate::auth::AuthProvider,
-) -> Result<Response, GatewayError> {
+) -> Result<Response, GatewayError>
+where
+    T: GrpcService<GrpcBody, ResponseBody = GrpcBody> + Send,
+    T::Future: Send,
+{
     let mut grpc = Grpc::new(upstream);
     if binding.options.max_response_bytes != 0 {
         grpc = grpc.max_decoding_message_size(binding.options.max_response_bytes as usize);
@@ -332,7 +341,8 @@ async fn stream_response(
 fn json_data(binding: &Binding, payload: Bytes) -> Result<Value, GatewayError> {
     let message =
         DynamicMessage::decode(binding.rpc.output(), payload).map_err(|_| invalid_response())?;
-    let mut value = encode_json(&message).map_err(|_| invalid_response())?;
+    let mut value = encode_json_fields(&message, binding.options.emit_json_defaults)
+        .map_err(|_| invalid_response())?;
     visit_json_fields(&binding.rpc.output(), &mut value, decode_extension_value)?;
     if binding.response_body.is_empty() {
         return Ok(value);
@@ -507,6 +517,9 @@ fn response_headers(metadata: &MetadataMap) -> Result<HeaderMap, GatewayError> {
                     .map_err(|_| invalid_response())?,
             );
         }
+    }
+    if metadata.get("idempotent-replayed").is_some_and(|value| value == "true") {
+        headers.insert("idempotent-replayed", HeaderValue::from_static("true"));
     }
     Ok(headers)
 }

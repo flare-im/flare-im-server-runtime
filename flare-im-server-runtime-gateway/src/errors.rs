@@ -26,6 +26,8 @@ pub struct GatewayError {
     pub message: String,
     pub(crate) retryable: Option<bool>,
     localized: Option<LocalizedFault>,
+    client_data: Option<serde_json::Value>,
+    retry_after_secs: Option<u64>,
 }
 
 impl GatewayError {
@@ -36,11 +38,23 @@ impl GatewayError {
             message: message.into(),
             retryable: None,
             localized: None,
+            client_data: None,
+            retry_after_secs: None,
         }
     }
 
     pub fn invalid(reason: &'static str) -> Self {
         Self::new(StatusCode::BAD_REQUEST, reason, "invalid request")
+    }
+
+    pub fn with_client_data(mut self, data: serde_json::Value) -> Self {
+        self.client_data = Some(data);
+        self
+    }
+
+    pub fn retry_after(mut self, seconds: u64) -> Self {
+        self.retry_after_secs = Some(seconds);
+        self
     }
 
     /// Construct the rich status emitted by services on the gateway boundary.
@@ -142,7 +156,15 @@ impl GatewayError {
                     .into_iter()
                     .find(|detail| detail.type_url == ERROR_INFO)
             })
-            .and_then(|detail| ErrorInfo::decode(detail.value.as_slice()).ok());
+            .and_then(|detail| ErrorInfo::decode(detail.value.as_slice()).ok())
+            .or_else(|| {
+                flare_im_server_runtime_base::error::grpc::decode_error_detail(&status)
+                    .map(|detail| ErrorInfo {
+                        reason: detail.reason,
+                        metadata: [("http_status".into(), detail.code.to_string())].into_iter().collect(),
+                        ..Default::default()
+                    })
+            });
         let retryable = info
             .as_ref()
             .and_then(|info| info.metadata.get("retryable"))
@@ -216,10 +238,13 @@ struct GatewayErrorEnvelope {
 
 impl IntoResponse for GatewayError {
     fn into_response(self) -> Response {
-        let retry = matches!(
+        if let Some(data) = self.client_data {
+            return (self.status, Json(serde_json::json!({"code": self.reason, "data": data}))).into_response();
+        }
+        let retry_after = self.retry_after_secs.or_else(|| matches!(
             self.reason.as_str(),
             "AUTH_MATERIAL_NOT_READY" | "AUTH_MATERIAL_STALE"
-        );
+        ).then_some(1));
         let envelope = GatewayErrorEnvelope {
             response: ApiResponse::<()>::error(
                 i32::from(self.status.as_u16()),
@@ -229,10 +254,10 @@ impl IntoResponse for GatewayError {
             error: self.localized,
         };
         let mut response = (self.status, Json(envelope)).into_response();
-        if retry {
+        if let Some(seconds) = retry_after {
             response.headers_mut().insert(
                 http::header::RETRY_AFTER,
-                http::HeaderValue::from_static("1"),
+                http::HeaderValue::from(seconds),
             );
         }
         response

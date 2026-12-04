@@ -8,14 +8,14 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use flare_grpc_proto::flare::gateway::v1::route::{Audience, Auth, Scope};
+use flare_grpc_proto::flare::gateway::v1::route::{Audience, Auth, Kind, Response as ResponseMode, Scope};
 use flare_im_server_runtime_infra::auth::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, circuit_breaker::Outcome,
 };
 use http::StatusCode;
 use prometheus::{Encoder, Registry, TextEncoder};
 use tokio::{sync::OwnedSemaphorePermit, time::timeout};
-use tonic::transport::Channel;
+use tonic::{body::Body as GrpcBody, client::GrpcService, transport::Channel};
 use uuid::Uuid;
 
 use crate::{
@@ -29,17 +29,17 @@ use crate::{
     transcode,
 };
 
-pub struct AudienceConfig {
+pub struct AudienceConfig<T = Channel> {
     pub auth: Arc<dyn AuthProvider>,
     pub signer: SignedContextSigner,
-    pub upstreams: HashMap<String, Channel>,
+    pub upstreams: HashMap<String, T>,
     pub budgets: HashMap<String, Budget>,
 }
 
-pub struct Gateway {
+pub struct Gateway<T = Channel> {
     routes: Routes,
     audiences: Vec<Audience>,
-    upstream: HashMap<Audience, AudienceConfig>,
+    upstream: HashMap<Audience, AudienceConfig<T>>,
     passthrough: Vec<Passthrough>,
     openapi: serde_json::Value,
 }
@@ -48,6 +48,20 @@ impl Gateway {
     pub fn new(
         routes: Routes,
         upstream: HashMap<Audience, AudienceConfig>,
+        passthrough: Vec<Passthrough>,
+    ) -> Result<Self> {
+        Self::with_transport(routes, upstream, passthrough)
+    }
+}
+
+impl<T> Gateway<T>
+where
+    T: GrpcService<GrpcBody, ResponseBody = GrpcBody> + Clone + Send + Sync + 'static,
+    T::Future: Send,
+{
+    pub fn with_transport(
+        routes: Routes,
+        upstream: HashMap<Audience, AudienceConfig<T>>,
         mut passthrough: Vec<Passthrough>,
     ) -> Result<Self> {
         let audiences: Vec<_> = upstream.keys().copied().collect();
@@ -109,8 +123,8 @@ impl Gateway {
         let gateway = Arc::new(self);
         Router::new()
             .route(HEALTH, get(|| async { "ok" }))
-            .route(OPENAPI, get(openapi))
-            .fallback(dispatch)
+            .route(OPENAPI, get(openapi::<T>))
+            .fallback(dispatch::<T>)
             .with_state(gateway)
     }
 }
@@ -134,11 +148,15 @@ pub fn metrics_router(registry: Registry) -> Router {
     )
 }
 
-async fn openapi(State(gateway): State<Arc<Gateway>>) -> Json<serde_json::Value> {
+async fn openapi<T>(State(gateway): State<Arc<Gateway<T>>>) -> Json<serde_json::Value> {
     Json(gateway.openapi.clone())
 }
 
-async fn dispatch(State(gateway): State<Arc<Gateway>>, request: Request) -> Response {
+async fn dispatch<T>(State(gateway): State<Arc<Gateway<T>>>, request: Request) -> Response
+where
+    T: GrpcService<GrpcBody, ResponseBody = GrpcBody> + Clone + Send + Sync + 'static,
+    T::Future: Send,
+{
     let path = request.uri().path();
     let result = if path == METRICS || path == OPENAPI || path == HEALTH {
         Err(not_found())
@@ -156,7 +174,11 @@ async fn dispatch(State(gateway): State<Arc<Gateway>>, request: Request) -> Resp
     result.unwrap_or_else(IntoResponse::into_response)
 }
 
-impl Gateway {
+impl<T> Gateway<T>
+where
+    T: GrpcService<GrpcBody, ResponseBody = GrpcBody> + Clone + Send + Sync + 'static,
+    T::Future: Send,
+{
     async fn forward(
         &self,
         binding: &Binding,
@@ -173,7 +195,7 @@ impl Gateway {
         .await;
         let result = match response {
             Ok(Ok(mut response)) => {
-                if binding.options.audience() == Audience::Staff || binding.options.auth() == Auth::Public {
+                if no_store(binding, &response) {
                     response.headers_mut().insert(
                         http::header::CACHE_CONTROL,
                         http::HeaderValue::from_static("no-store"),
@@ -203,7 +225,7 @@ impl Gateway {
     }
 
     async fn forward_rpc(
-        config: &AudienceConfig,
+        config: &AudienceConfig<T>,
         binding: &Binding,
         params: &[(String, String)],
         request: Request,
@@ -223,26 +245,25 @@ impl Gateway {
             .permission_for(params)
             .ok_or_else(|| GatewayError::invalid("INVALID_PERMISSION_TARGET"))?;
         let evidence = Evidence::read(&parts.headers, &effective)?;
+        let admission = AuthRequest {
+            options: &effective,
+            method: &parts.method,
+            path: parts.uri.path(),
+            headers: &parts.headers,
+            request_id: &request_id,
+            app: target,
+            captures: params,
+            source_ip,
+        };
         let identity = if binding.options.auth() == Auth::Public {
+            config.auth.admit_public(admission)?;
             let app = match binding.options.scope() {
                 Scope::App => target.ok_or_else(|| GatewayError::invalid("APP_SCOPE_REQUIRED"))?,
                 _ => "deployment",
             };
             SignedContextIdentity::new(SignedActorType::Guest, "anonymous", app, &request_id)
         } else {
-            config
-                .auth
-                .authenticate(AuthRequest {
-                    options: &effective,
-                    method: &parts.method,
-                    path: parts.uri.path(),
-                    headers: &parts.headers,
-                    request_id: &request_id,
-                    app: target,
-                    captures: params,
-                    source_ip,
-                })
-                .await?
+            config.auth.authenticate(admission).await?
         };
         let data = to_bytes(body, binding.options.max_body_bytes as usize)
             .await
@@ -304,6 +325,19 @@ impl Gateway {
         )
         .await
     }
+}
+
+fn no_store(binding: &Binding, response: &Response) -> bool {
+    if binding.options.audience() == Audience::Staff {
+        return true;
+    }
+    if binding.options.auth() != Auth::Public {
+        return false;
+    }
+    // The owner of a public binary read may opt in to explicit caching.
+    binding.options.kind() != Kind::Query
+        || binding.options.response() != ResponseMode::HttpBody
+        || !response.headers().contains_key(http::header::CACHE_CONTROL)
 }
 
 fn exchange_metadata(

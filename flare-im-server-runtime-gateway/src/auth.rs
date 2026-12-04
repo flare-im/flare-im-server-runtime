@@ -54,6 +54,11 @@ pub trait AuthProvider: Send + Sync {
         request: AuthRequest<'_>,
     ) -> Result<SignedContextIdentity, GatewayError>;
 
+    /// Optional admission before reading the body of a public route.
+    fn admit_public(&self, _request: AuthRequest<'_>) -> Result<(), GatewayError> {
+        Ok(())
+    }
+
     /// Construct transport metadata for a credential exchange owned by this provider.
     /// The gateway continues to sign identity and idempotency metadata itself.
     fn exchange_request(
@@ -345,7 +350,7 @@ fn check_app(target: Option<&str>, app: &str) -> Result<(), GatewayError> {
     Ok(())
 }
 
-pub(crate) fn single_header<'a>(
+pub fn single_header<'a>(
     headers: &'a HeaderMap,
     name: &str,
 ) -> Result<Option<&'a str>, GatewayError> {

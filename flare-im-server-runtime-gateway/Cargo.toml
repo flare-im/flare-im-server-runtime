@@ -10,7 +10,7 @@ description = "Descriptor-driven HTTP gateways and signed gRPC admission for Fla
 
 [dependencies]
 flare-grpc-proto = { version = "2.4.0", path = "../../flare-im-protocol-grpc" }
-flare-im-server-runtime-base = { workspace = true }
+flare-im-server-runtime-base = { workspace = true, features = ["proto"] }
 flare-im-server-runtime-infra = { workspace = true }
 flare-im-server-runtime-transport = { workspace = true, features = ["grpc", "http"] }
 anyhow.workspace = true
