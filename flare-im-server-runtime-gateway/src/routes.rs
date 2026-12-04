@@ -233,6 +233,21 @@ fn validate_policy(rpc: &MethodDescriptor, policy: &Route) -> Result<()> {
             || (policy.audience() == Audience::Staff && policy.auth() == Auth::Required),
         "staff reauthentication requires a protected staff route"
     );
+    let additional = &policy.additional_staff_permissions;
+    ensure!(
+        additional.is_empty()
+            || (policy.audience() == Audience::Staff
+                && policy.auth() == Auth::Required
+                && policy.scope() == Scope::App
+                && additional.len() <= 8
+                && additional.iter().all(|code| {
+                    !code.is_empty()
+                        && code.len() <= 128
+                        && code.bytes().all(|byte| byte.is_ascii_graphic())
+                        && !code.contains('*')
+                })),
+        "additional staff permissions require a protected application route"
+    );
     match policy.audience() {
         Audience::User => ensure!(
             policy.permission.is_empty(),
