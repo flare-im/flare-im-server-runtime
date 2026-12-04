@@ -481,6 +481,7 @@ async fn descriptor_gateway_uses_one_path_for_binary_or_redirect_and_transcodes_
     let (status, headers, body) = http(&router, "/v1/apps/app-a/files/local", &[]).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(headers["content-type"], "application/octet-stream");
+    assert_eq!(headers["x-content-type-options"], "nosniff");
     assert_eq!(body, "firstsecond");
     let (status, headers, body) = http(&router, "/v1/apps/app-a/files/redirect", &[]).await;
     assert_eq!(status, StatusCode::TEMPORARY_REDIRECT);

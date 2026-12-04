@@ -449,7 +449,14 @@ fn binary_response(content_type: &str, body: Body) -> Result<Response, GatewayEr
         return Err(invalid_response());
     }
     let content_type = HeaderValue::from_str(content_type).map_err(|_| invalid_response())?;
-    Ok(([(CONTENT_TYPE, content_type)], body).into_response())
+    let headers = [
+        (CONTENT_TYPE, content_type),
+        (
+            http::header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ),
+    ];
+    Ok((headers, body).into_response())
 }
 
 fn response_headers(metadata: &MetadataMap) -> Result<HeaderMap, GatewayError> {
