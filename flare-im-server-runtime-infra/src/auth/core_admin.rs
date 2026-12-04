@@ -333,8 +333,8 @@ mod tests {
             );
         }
         assert_eq!(
-            resolve("get", "/conversations").unwrap().pattern,
-            "/conversations"
+            resolve("get", "/users/u1/devices").unwrap().pattern,
+            "/users/{user_id}/devices"
         );
     }
 
