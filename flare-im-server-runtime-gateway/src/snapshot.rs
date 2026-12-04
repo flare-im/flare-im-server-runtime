@@ -89,6 +89,26 @@ impl<T> Snapshot<T> {
         self.value.borrow().as_ref().map(|value| value.at.elapsed())
     }
 
+    /// Wait for the existing subscription to publish material that covers a
+    /// verified credential. This never fetches material on the request path.
+    pub async fn wait_for_fresh(
+        &self,
+        budget: Duration,
+        covers: impl Fn(&T) -> bool,
+    ) -> Result<Arc<Versioned<T>>, GatewayError> {
+        let mut updates = self.value.clone();
+        let wait = async {
+            loop {
+                let current = self.require_fresh()?;
+                if covers(&current.value) {
+                    return Ok(current);
+                }
+                updates.changed().await.map_err(|_| pending())?;
+            }
+        };
+        timeout(budget, wait).await.map_err(|_| pending())?
+    }
+
     pub fn require_fresh(&self) -> Result<Arc<Versioned<T>>, GatewayError> {
         let value = self.value.borrow();
         match value.as_ref() {
@@ -105,6 +125,14 @@ impl<T> Snapshot<T> {
             Some(value) => Ok(value.snapshot.clone()),
         }
     }
+}
+
+fn pending() -> GatewayError {
+    GatewayError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "AUTH_MATERIAL_PENDING",
+        "authentication material is awaiting confirmation",
+    )
 }
 
 pub struct SnapshotUpdater<T> {
