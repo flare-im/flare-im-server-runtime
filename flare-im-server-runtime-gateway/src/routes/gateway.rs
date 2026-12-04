@@ -200,6 +200,10 @@ impl Gateway {
         request: Request,
     ) -> Result<Response, GatewayError> {
         let (parts, body) = request.into_parts();
+        let source_ip = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|peer| peer.0.ip());
         let target = params
             .iter()
             .find(|(field, _)| field == &binding.options.app_param)
@@ -226,10 +230,7 @@ impl Gateway {
                     headers: &parts.headers,
                     request_id: &request_id,
                     app: target,
-                    source_ip: parts
-                        .extensions
-                        .get::<ConnectInfo<SocketAddr>>()
-                        .map(|peer| peer.0.ip()),
+                    source_ip,
                 })
                 .await?
         };
@@ -274,9 +275,38 @@ impl Gateway {
             value.set_sensitive(true);
             metadata.insert(STAFF_REAUTH_HEADER, value);
         }
+        let exchange = config
+            .auth
+            .exchange_request(binding, &parts.headers, source_ip)?;
+        let metadata = exchange_metadata(metadata, exchange)?;
         let upstream = &config.upstreams[binding.rpc.parent_service().full_name()];
-        transcode::call(binding, upstream.clone(), message, metadata, &parts.headers).await
+        transcode::call(
+            binding,
+            upstream.clone(),
+            message,
+            metadata,
+            &parts.headers,
+            config.auth.as_ref(),
+        )
+        .await
     }
+}
+
+fn exchange_metadata(
+    signed: tonic::metadata::MetadataMap,
+    exchange: http::HeaderMap,
+) -> Result<tonic::metadata::MetadataMap, GatewayError> {
+    let mut headers = signed.into_headers();
+    if exchange.keys().any(|key| {
+        headers.contains_key(key)
+            || !key
+                .as_str()
+                .starts_with(crate::context::EXCHANGE_HEADER_PREFIX)
+    }) {
+        return Err(GatewayError::invalid("INVALID_EXCHANGE_METADATA"));
+    }
+    headers.extend(exchange);
+    Ok(tonic::metadata::MetadataMap::from_headers(headers))
 }
 
 pub(crate) fn hold_permit(response: Response, permit: OwnedSemaphorePermit) -> Response {

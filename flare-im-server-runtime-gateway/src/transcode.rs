@@ -217,6 +217,7 @@ pub async fn call(
     message: DynamicMessage,
     metadata: MetadataMap,
     request_headers: &HeaderMap,
+    auth: &dyn crate::auth::AuthProvider,
 ) -> Result<Response, GatewayError> {
     let mut grpc = Grpc::new(upstream);
     if binding.options.max_response_bytes != 0 {
@@ -236,13 +237,13 @@ pub async fn call(
             .server_streaming(request, path, BytesCodec)
             .await
             .map_err(GatewayError::from_rpc)?;
-        stream_response(binding, response, request_headers).await
+        stream_response(binding, response, request_headers, auth).await
     } else {
         let response = grpc
             .unary(request, path, BytesCodec)
             .await
             .map_err(GatewayError::from_rpc)?;
-        unary_response(binding, response, request_headers)
+        unary_response(binding, response, request_headers, auth)
     }
 }
 
@@ -250,9 +251,11 @@ fn unary_response(
     binding: &Binding,
     response: tonic::Response<Bytes>,
     request: &HeaderMap,
+    auth: &dyn crate::auth::AuthProvider,
 ) -> Result<Response, GatewayError> {
     let (metadata, data, _) = response.into_parts();
-    let headers = response_headers(&metadata)?;
+    let mut headers = response_headers(&metadata)?;
+    headers.extend(auth.exchange_response(binding, &metadata)?);
     if let Some(response) = not_modified(binding, request, &headers) {
         return Ok(response);
     }
@@ -276,9 +279,11 @@ async fn stream_response(
     binding: &Binding,
     response: tonic::Response<tonic::Streaming<Bytes>>,
     request: &HeaderMap,
+    auth: &dyn crate::auth::AuthProvider,
 ) -> Result<Response, GatewayError> {
     let (metadata, mut stream, _) = response.into_parts();
-    let headers = response_headers(&metadata)?;
+    let mut headers = response_headers(&metadata)?;
+    headers.extend(auth.exchange_response(binding, &metadata)?);
     if let Some(response) = not_modified(binding, request, &headers) {
         return Ok(response);
     }

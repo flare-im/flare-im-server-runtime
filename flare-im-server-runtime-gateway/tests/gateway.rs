@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     convert::Infallible,
     future::Future,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     pin::Pin,
     process::Command,
     sync::{Arc, OnceLock},
@@ -33,7 +33,7 @@ use flare_im_server_runtime_gateway::{
     catalog::Catalog,
     context::RpcContextLayer,
     errors::GatewayError,
-    routes::{INSPECT_SERVICE, InspectionConfig, Routes, descriptor_digest, inspection_channel},
+    routes::{Binding, INSPECT_SERVICE, InspectionConfig, Routes, descriptor_digest, inspection_channel},
     snapshot::{Snapshot, Versioned},
     transcode::{BytesCodec, encode_json},
 };
@@ -43,7 +43,7 @@ use flare_im_server_runtime_infra::auth::{
     api_key_policy::ApiKeyGrant,
 };
 use futures_util::Stream;
-use http::{Request, Response, StatusCode};
+use http::{HeaderMap, HeaderValue, Request, Response, StatusCode};
 use prost::Message;
 use prost_reflect::{DescriptorPool, DynamicMessage};
 use serde_json::{Value, json};
@@ -198,7 +198,13 @@ impl UnaryService<Bytes> for Get {
     fn call(&mut self, request: tonic::Request<Bytes>) -> Self::Future {
         assert!(!request.metadata().contains_key("x-app-id"));
         Box::pin(async move {
+            let exchange = request.metadata().get("x-gateway-exchange-fixture").cloned();
             let request = GetRequest::decode(request.into_inner()).unwrap();
+            if request.item_id == "exchange-retained" {
+                assert_eq!(exchange.unwrap(), "from-gateway");
+            } else {
+                assert!(exchange.is_none());
+            }
             if request.item_id == "error" {
                 return Err(GatewayError::rpc_status(
                     tonic::Code::FailedPrecondition,
@@ -213,6 +219,10 @@ impl UnaryService<Bytes> for Get {
             response
                 .metadata_mut()
                 .insert("x-flare-etag", "\"fixture\"".parse().unwrap());
+            response.metadata_mut().insert(
+                "x-gateway-exchange-secret",
+                "fixture-secret".parse().unwrap(),
+            );
             Ok(response)
         })
     }
@@ -283,9 +293,18 @@ fn keys(byte: u8) -> (SignedContextSigner, SignedContextVerifier, SigningKey) {
 }
 
 async fn serve(routes: &Routes, verifier: SignedContextVerifier) -> Channel {
+    serve_with_exchange(routes, verifier, []).await
+}
+
+async fn serve_with_exchange(
+    routes: &Routes,
+    verifier: SignedContextVerifier,
+    allowed: impl IntoIterator<Item = String>,
+) -> Channel {
     let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = socket.local_addr().unwrap();
-    let protected = RpcContextLayer::new(routes, verifier, 1024).layer(FixtureService);
+    let protected = RpcContextLayer::new(routes, verifier, 1024)
+        .with_exchange_rpcs(allowed).layer(FixtureService);
     tokio::spawn(async move {
         Server::builder()
             .add_service(protected)
@@ -314,6 +333,67 @@ impl AuthProvider for UserFixture {
             "app-a",
             request.request_id,
         ))
+    }
+}
+
+struct ExchangeFixture;
+
+#[async_trait]
+impl AuthProvider for ExchangeFixture {
+    async fn authenticate(&self, request: AuthRequest<'_>) -> Result<SignedContextIdentity, GatewayError> {
+        UserFixture.authenticate(request).await
+    }
+
+    fn exchange_request(
+        &self,
+        _binding: &Binding,
+        headers: &HeaderMap,
+        peer: Option<IpAddr>,
+    ) -> Result<HeaderMap, GatewayError> {
+        assert_eq!(peer, Some("127.0.0.1".parse().unwrap()));
+        let name = if headers.contains_key("x-test-forbidden-output") {
+            "x-flare-ctx"
+        } else {
+            "x-gateway-exchange-fixture"
+        };
+        let mut exchange = HeaderMap::new();
+        exchange.insert(name, HeaderValue::from_static("from-gateway"));
+        Ok(exchange)
+    }
+
+    fn exchange_response(
+        &self,
+        _binding: &Binding,
+        metadata: &tonic::metadata::MetadataMap,
+    ) -> Result<HeaderMap, GatewayError> {
+        let mut headers = HeaderMap::new();
+        if metadata.get("x-gateway-exchange-secret") == Some(&"fixture-secret".parse().unwrap()) {
+            headers.append("set-cookie", HeaderValue::from_static("access=one; Secure; HttpOnly"));
+            headers.append("set-cookie", HeaderValue::from_static("refresh=two; Secure; HttpOnly"));
+        }
+        Ok(headers)
+    }
+}
+
+#[tokio::test]
+async fn credential_exchange_keeps_only_host_selected_metadata() {
+    let routes = routes();
+    let (signer, verifier, _) = keys(88);
+    let allowed = serve_with_exchange(&routes, verifier.clone(), [GET_RPC.to_owned()]).await;
+    let denied = serve(&routes, verifier).await;
+    for (channel, item) in [(allowed, "exchange-retained"), (denied, "exchange-stripped")] {
+        let router = Gateway::new(
+            routes.clone(),
+            HashMap::from([(Audience::User, audience(ExchangeFixture, signer.clone(), channel))]),
+            vec![],
+        ).unwrap().router();
+        let path = format!("/v1/apps/app-a/items/{item}");
+        let (status, headers, _) = http(&router, &path, &[("x-gateway-exchange-fixture", "from-client")]).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers.get_all("set-cookie").iter().count(), 2);
+        assert!(!headers.contains_key("x-gateway-exchange-secret"));
+        let (status, _, _) = http(&router, &path, &[("x-test-forbidden-output", "true")]).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 }
 

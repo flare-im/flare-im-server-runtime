@@ -52,7 +52,8 @@ pub(crate) fn validate_scope(
     }
     match policy.scope() {
         Scope::App
-            if !app.is_empty() && app != "*"
+            if !app.is_empty()
+                && app != "*"
                 && (actor != SignedActorType::Staff || app != "deployment")
                 && target.is_none_or(|target| target == app) => {}
         Scope::Deployment
@@ -131,7 +132,11 @@ pub(crate) fn is_identity_header(name: &HeaderName) -> bool {
         || name.starts_with("x-actor-")
         || name.starts_with("x-staff-")
         || name.starts_with("x-forwarded-")
+        || name.starts_with(EXCHANGE_HEADER_PREFIX)
 }
+
+/// Host-provided credential exchange metadata. Only explicitly selected RPCs keep it.
+pub const EXCHANGE_HEADER_PREFIX: &str = "x-gateway-exchange-";
 
 pub(crate) const STAFF_REAUTH_HEADER: &str = "x-flare-staff-reauth";
 
@@ -143,6 +148,7 @@ pub struct RpcContextLayer {
     routes: std::sync::Arc<HashMap<String, Vec<Binding>>>,
     verifier: SignedContextVerifier,
     max_message_bytes: usize,
+    exchange_rpcs: std::sync::Arc<std::collections::HashSet<String>>,
 }
 
 impl RpcContextLayer {
@@ -158,7 +164,13 @@ impl RpcContextLayer {
             routes: std::sync::Arc::new(by_rpc),
             verifier,
             max_message_bytes,
+            exchange_rpcs: Default::default(),
         }
+    }
+
+    pub fn with_exchange_rpcs(mut self, paths: impl IntoIterator<Item = String>) -> Self {
+        self.exchange_rpcs = std::sync::Arc::new(paths.into_iter().collect());
+        self
     }
 }
 
@@ -218,6 +230,7 @@ impl RpcContextLayer {
             .routes
             .get(request.uri().path())
             .ok_or_else(|| Status::permission_denied("RPC is outside the gateway contract"))?;
+        let allow_exchange = self.exchange_rpcs.contains(request.uri().path());
         let (mut parts, mut body) = request.into_parts();
         let metadata = MetadataMap::from_headers(parts.headers.clone());
         let ctx: Ctx = verify_signed_context_metadata(&metadata, &self.verifier)?;
@@ -278,6 +291,7 @@ impl RpcContextLayer {
                 is_identity_header(name)
                     && !(name.as_str() == STAFF_REAUTH_HEADER
                         && admitted.options.staff_reauthentication)
+                    && !(allow_exchange && name.as_str().starts_with(EXCHANGE_HEADER_PREFIX))
             })
             .cloned()
             .collect();

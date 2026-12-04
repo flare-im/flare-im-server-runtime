@@ -20,7 +20,7 @@ use flare_im_server_runtime_infra::auth::{
 };
 use http::{HeaderMap, Method, StatusCode};
 
-use crate::{context::validate_scope, errors::GatewayError, snapshot::Snapshot};
+use crate::{context::validate_scope, errors::GatewayError, routes::Binding, snapshot::Snapshot};
 
 pub struct AuthRequest<'a> {
     pub options: &'a Route,
@@ -42,6 +42,26 @@ pub trait AuthProvider: Send + Sync {
         &self,
         request: AuthRequest<'_>,
     ) -> Result<SignedContextIdentity, GatewayError>;
+
+    /// Construct transport metadata for a credential exchange owned by this provider.
+    /// The gateway continues to sign identity and idempotency metadata itself.
+    fn exchange_request(
+        &self,
+        _binding: &Binding,
+        _headers: &HeaderMap,
+        _peer_ip: Option<IpAddr>,
+    ) -> Result<HeaderMap, GatewayError> {
+        Ok(HeaderMap::new())
+    }
+
+    /// Translate the owning service's credentials into this audience's response headers.
+    fn exchange_response(
+        &self,
+        _binding: &Binding,
+        _metadata: &tonic::metadata::MetadataMap,
+    ) -> Result<HeaderMap, GatewayError> {
+        Ok(HeaderMap::new())
+    }
 }
 
 pub struct UserApplication {
