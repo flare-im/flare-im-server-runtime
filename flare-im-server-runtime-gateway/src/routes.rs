@@ -2,7 +2,7 @@ mod gateway;
 mod inspect;
 pub mod passthrough;
 
-pub use gateway::{AudienceConfig, Gateway, metrics_router};
+pub use gateway::{AudienceConfig, Gateway};
 pub use inspect::{INSPECT_SERVICE, InspectionConfig, inspection_channel};
 
 use std::{collections::HashSet, time::Duration};

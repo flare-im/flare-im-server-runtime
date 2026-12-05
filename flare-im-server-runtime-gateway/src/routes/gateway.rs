@@ -15,7 +15,6 @@ use flare_im_server_runtime_infra::auth::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, circuit_breaker::Outcome,
 };
 use http::StatusCode;
-use prometheus::{Encoder, Registry, TextEncoder};
 use tokio::{sync::OwnedSemaphorePermit, time::timeout};
 use tonic::{body::Body as GrpcBody, client::GrpcService, transport::Channel};
 use uuid::Uuid;
@@ -137,25 +136,19 @@ where
             .fallback(dispatch::<T>)
             .with_state(gateway)
     }
-}
 
-/// Mount on an independently bound, private listener.
-pub fn metrics_router(registry: Registry) -> Router {
-    Router::new().route(
-        METRICS,
-        get(move || {
-            let registry = registry.clone();
-            async move {
-                let encoder = TextEncoder::new();
-                let mut body = Vec::new();
-                match encoder.encode(&registry.gather(), &mut body) {
-                    Ok(()) => ([(http::header::CONTENT_TYPE, encoder.format_type())], body)
-                        .into_response(),
-                    Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-                }
-            }
-        }),
-    )
+    /// Share a listener with another gateway while keeping this partition's middleware
+    /// separate and preserving the full URI for descriptor matching.
+    pub fn router_at_prefix(
+        self,
+        prefix: &str,
+        apply_middleware: impl FnOnce(Router) -> Router,
+    ) -> Router {
+        Router::new().route_service(
+            &format!("{prefix}/{{*path}}"),
+            tower::util::BoxCloneSyncService::new(apply_middleware(self.router())),
+        )
+    }
 }
 
 async fn openapi<T>(State(gateway): State<Arc<Gateway<T>>>) -> Json<serde_json::Value> {
