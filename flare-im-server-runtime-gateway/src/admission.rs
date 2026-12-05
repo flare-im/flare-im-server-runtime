@@ -57,7 +57,7 @@ impl Budget {
                 config.failure_threshold,
                 config.open_for,
                 Duration::from_secs(1),
-            ),
+            )),
             config,
         })
     }

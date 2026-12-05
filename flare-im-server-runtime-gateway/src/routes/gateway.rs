@@ -376,29 +376,11 @@ where
             evidence.audit_reason,
             evidence.idempotency_key,
         )?;
-        if effective.staff_reauthentication
-            && let Some(proof) = single_header(&parts.headers, STAFF_REAUTH_HEADER)?
-        {
-            let mut parts = proof.split('.');
-            if proof.len() > 8192
-                || !(0..3).all(|_| {
-                    parts.next().is_some_and(|part| {
-                        !part.is_empty()
-                            && part
-                                .bytes()
-                                .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
-                    })
-                })
-                || parts.next().is_some()
-            {
-                return Err(GatewayError::invalid("INVALID_STAFF_REAUTHENTICATION"));
-            }
-            let mut value: tonic::metadata::MetadataValue<_> = proof
-                .parse()
-                .map_err(|_| GatewayError::invalid("INVALID_STAFF_REAUTHENTICATION"))?;
-            value.set_sensitive(true);
-            metadata.insert(STAFF_REAUTH_HEADER, value);
-        }
+        attach_staff_proof(
+            effective.staff_reauthentication,
+            &parts.headers,
+            &mut metadata,
+        )?;
         let metadata = exchange_metadata(metadata, exchange)?;
         let upstream = &config.upstreams[binding.rpc.parent_service().full_name()];
         transcode::call(
@@ -411,6 +393,35 @@ where
         )
         .await
     }
+}
+
+fn attach_staff_proof(
+    enabled: bool,
+    headers: &http::HeaderMap,
+    metadata: &mut tonic::metadata::MetadataMap,
+) -> Result<(), GatewayError> {
+    if enabled && let Some(proof) = single_header(headers, STAFF_REAUTH_HEADER)? {
+        let mut parts = proof.split('.');
+        if proof.len() > 8192
+            || !(0..3).all(|_| {
+                parts.next().is_some_and(|part| {
+                    !part.is_empty()
+                        && part
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+                })
+            })
+            || parts.next().is_some()
+        {
+            return Err(GatewayError::invalid("INVALID_STAFF_REAUTHENTICATION"));
+        }
+        let mut value: tonic::metadata::MetadataValue<_> = proof
+            .parse()
+            .map_err(|_| GatewayError::invalid("INVALID_STAFF_REAUTHENTICATION"))?;
+        value.set_sensitive(true);
+        metadata.insert(STAFF_REAUTH_HEADER, value);
+    }
+    Ok(())
 }
 
 fn no_store(binding: &Binding, response: &Response) -> bool {

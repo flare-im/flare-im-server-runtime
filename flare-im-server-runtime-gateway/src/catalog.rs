@@ -144,65 +144,13 @@ fn operation(
                 "required": requirement == Requirement::Required, "schema": {"type": "string"}}));
         }
     }
-    let mut responses = json!({
-        "default": { "description": "Gateway or service error", "content": {
-            "application/json": { "schema": {"type": "object", "required": ["code", "reason"], "properties": {
-                "code": {"type": "integer"}, "reason": {"type": "string"},
-                "message": {"type": "string"}, "track": {"type": "string"}
-            }}}
-        }}
-    });
     if binding.options.staff_reauthentication {
         parameters.push(
             json!({"name":STAFF_REAUTH_HEADER,"in":"header","required":false,
             "schema":{"type":"string","maxLength":8192}}),
         );
     }
-    let mode = binding.options.response();
-    if mode != Response::HttpRedirect {
-        let (mime, schema) = match mode {
-            Response::Json | Response::ApiJson | Response::DataJson => {
-                let output = binding.rpc.output();
-                let schema = if let Some(field) = field_at(output.clone(), &binding.response_body) {
-                    field_schema(&field, schemas)
-                } else {
-                    message_schema(output, schemas)
-                };
-    if mode == Response::DataJson {
-        responses["default"]["content"]["application/json"]["schema"] = json!({
-            "type": "object", "required": ["error"],
-            "properties": {"error": {"type": "object", "required": ["code"],
-                "properties": {"code": {"type": "string"}}}}
-        });
-    }
-                let schema = if mode == Response::ApiJson {
-                    json!({"type":"object","required":["code","data"],"properties":{
-                        "code": {"type":"integer","const":0}, "data": schema
-                    }})
-                } else {
-                    schema
-                };
-                ("application/json", schema)
-            }
-            Response::Sse => ("text/event-stream", json!({"type": "string"})),
-            _ => (
-                "application/octet-stream",
-                json!({"type": "string", "format": "binary"}),
-                } else if mode == Response::DataJson {
-                    json!({"type":"object","required":["data"],"properties":{"data":schema}})
-            ),
-        };
-        responses["200"] =
-            json!({"description": "Success", "content": { (mime): { "schema": schema }}});
-        if matches!(binding.method, http::Method::GET | http::Method::HEAD) {
-            responses["304"] = json!({"description": "Not modified"});
-        }
-    }
-    if matches!(mode, Response::HttpRedirect | Response::HttpBodyStream) {
-        responses["307"] = json!({"description": "Temporary redirect", "headers": {
-            "Location": {"required": true, "schema": {"type": "string", "format": "uri-reference"}}
-        }});
-    }
+    let responses = responses(binding, schemas);
     let mut operation = json!({
         "operationId": id, "x-rpc": entry.rpc, "x-audience": entry.audience,
         "x-proto-source": binding.rpc.parent_file().name(),
@@ -238,6 +186,63 @@ fn operation(
         operation["requestBody"] = json!({ "content": { "application/json": { "schema": schema }}});
     }
     operation
+}
+
+fn responses(binding: &Binding, schemas: &mut Map<String, Value>) -> Value {
+    let mut responses = json!({
+        "default": { "description": "Gateway or service error", "content": {
+            "application/json": { "schema": {"type": "object", "required": ["code", "reason"], "properties": {
+                "code": {"type": "integer"}, "reason": {"type": "string"},
+                "message": {"type": "string"}, "track": {"type": "string"}
+            }}}
+        }}
+    });
+    let mode = binding.options.response();
+    if mode == Response::DataJson {
+        responses["default"]["content"]["application/json"]["schema"] = json!({
+            "type": "object", "required": ["error"],
+            "properties": {"error": {"type": "object", "required": ["code"],
+                "properties": {"code": {"type": "string"}}}}
+        });
+    }
+    if mode != Response::HttpRedirect {
+        let (mime, schema) = match mode {
+            Response::Json | Response::ApiJson | Response::DataJson => {
+                let output = binding.rpc.output();
+                let schema = if let Some(field) = field_at(output.clone(), &binding.response_body) {
+                    field_schema(&field, schemas)
+                } else {
+                    message_schema(output, schemas)
+                };
+                let schema = if mode == Response::ApiJson {
+                    json!({"type":"object","required":["code","data"],"properties":{
+                        "code": {"type":"integer","const":0}, "data": schema
+                    }})
+                } else if mode == Response::DataJson {
+                    json!({"type":"object","required":["data"],"properties":{"data":schema}})
+                } else {
+                    schema
+                };
+                ("application/json", schema)
+            }
+            Response::Sse => ("text/event-stream", json!({"type": "string"})),
+            _ => (
+                "application/octet-stream",
+                json!({"type": "string", "format": "binary"}),
+            ),
+        };
+        responses["200"] =
+            json!({"description": "Success", "content": { (mime): { "schema": schema }}});
+        if matches!(binding.method, http::Method::GET | http::Method::HEAD) {
+            responses["304"] = json!({"description": "Not modified"});
+        }
+    }
+    if matches!(mode, Response::HttpRedirect | Response::HttpBodyStream) {
+        responses["307"] = json!({"description": "Temporary redirect", "headers": {
+            "Location": {"required": true, "schema": {"type": "string", "format": "uri-reference"}}
+        }});
+    }
+    responses
 }
 
 fn query_parameters(
