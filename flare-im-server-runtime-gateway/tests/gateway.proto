@@ -35,7 +35,7 @@ service FixtureService {
     };
     option (flare.gateway.v1.route) = {
       audience: AUDIENCE_SERVICE auth: AUTH_REQUIRED scope: SCOPE_APP
-      permission: "items.read" kind: KIND_QUERY budget: "reads" timeout_ms: 2000 max_body_bytes: 1024
+      permission: "items.read" kind: KIND_QUERY response: RESPONSE_DATA_JSON budget: "reads" timeout_ms: 2000 max_body_bytes: 1024
       app_param: "app_id" http: { get: "/work/v1/apps/{app_id}/items/{item_id}" }
     };
     option (flare.gateway.v1.route) = {

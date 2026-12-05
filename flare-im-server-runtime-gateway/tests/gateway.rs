@@ -598,15 +598,23 @@ async fn api_key_scope_selects_service_exposure_of_the_same_rpc() {
     let header = format!("Bearer {}", token.into_issuance_token().as_str());
     let headers = [("authorization", header.as_str())];
     let target = "/work/v1/apps/app-a/items/one";
-    assert_eq!(
-        http(&router, target, &headers).await.0,
-        StatusCode::FORBIDDEN
-    );
+    let (status, headers_returned, body) = http(&router, target, &headers).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(headers_returned["cache-control"], "no-store");
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let error = body["error"].as_object().unwrap();
+    assert_eq!(error.len(), 1);
+    assert!(error["code"].is_string());
     publish.publish(Versioned {
         version: 2,
         value: HashMap::from([(key_id, correct)]),
     });
-    assert_eq!(http(&router, target, &headers).await.0, StatusCode::OK);
+    let (status, headers_returned, body) = http(&router, target, &headers).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers_returned["cache-control"], "no-store");
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body.as_object().unwrap().len(), 1);
+    assert!(body["data"].is_object());
     assert_eq!(
         http(&router, "/work/v1/apps/app-b/items/one", &headers)
             .await

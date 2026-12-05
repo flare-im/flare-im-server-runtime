@@ -161,13 +161,20 @@ fn operation(
     let mode = binding.options.response();
     if mode != Response::HttpRedirect {
         let (mime, schema) = match mode {
-            Response::Json | Response::ApiJson => {
+            Response::Json | Response::ApiJson | Response::DataJson => {
                 let output = binding.rpc.output();
                 let schema = if let Some(field) = field_at(output.clone(), &binding.response_body) {
                     field_schema(&field, schemas)
                 } else {
                     message_schema(output, schemas)
                 };
+    if mode == Response::DataJson {
+        responses["default"]["content"]["application/json"]["schema"] = json!({
+            "type": "object", "required": ["error"],
+            "properties": {"error": {"type": "object", "required": ["code"],
+                "properties": {"code": {"type": "string"}}}}
+        });
+    }
                 let schema = if mode == Response::ApiJson {
                     json!({"type":"object","required":["code","data"],"properties":{
                         "code": {"type":"integer","const":0}, "data": schema
@@ -181,6 +188,8 @@ fn operation(
             _ => (
                 "application/octet-stream",
                 json!({"type": "string", "format": "binary"}),
+                } else if mode == Response::DataJson {
+                    json!({"type":"object","required":["data"],"properties":{"data":schema}})
             ),
         };
         responses["200"] =

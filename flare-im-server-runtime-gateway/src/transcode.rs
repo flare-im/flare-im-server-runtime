@@ -264,6 +264,7 @@ fn unary_response(
             let body = HttpBody::decode(data).map_err(|_| invalid_response())?;
             binary_response(&body.content_type, Body::from(body.data))?
         }
+        Mode::DataJson => Json(json!({"data": json_data(binding, data)?})).into_response(),
         Mode::HttpRedirect => {
             redirect_response(HttpRedirect::decode(data).map_err(|_| invalid_response())?)?
         }

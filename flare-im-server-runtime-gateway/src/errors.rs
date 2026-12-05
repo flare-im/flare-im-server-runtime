@@ -27,7 +27,7 @@ pub struct GatewayError {
     pub(crate) retryable: Option<bool>,
     localized: Option<LocalizedFault>,
     client_data: Option<serde_json::Value>,
-    retry_after_secs: Option<u64>,
+    pub(crate) retry_after_secs: Option<u64>,
 }
 
 impl GatewayError {

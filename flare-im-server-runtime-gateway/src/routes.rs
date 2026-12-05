@@ -278,6 +278,10 @@ fn validate_policy(rpc: &MethodDescriptor, policy: &Route) -> Result<()> {
         rpc.is_server_streaming() == matches!(response, Response::Sse | Response::HttpBodyStream),
         "response mode differs from RPC streaming shape"
     );
+    ensure!(
+        response != Response::DataJson || policy.audience() == Audience::Service,
+        "the data JSON envelope requires a service audience"
+    );
     let output = rpc.output();
     match response {
         Response::HttpBody | Response::HttpBodyStream => ensure!(
@@ -370,7 +374,7 @@ fn build_binding(rpc: MethodDescriptor, options: Route, rule: &HttpRule) -> Resu
         ensure!(
             matches!(
                 options.response(),
-                Response::Json | Response::ApiJson | Response::Sse
+                Response::Json | Response::ApiJson | Response::DataJson | Response::Sse
             ) && field_at(rpc.output(), &rule.response_body).is_some(),
             "invalid response body field"
         );

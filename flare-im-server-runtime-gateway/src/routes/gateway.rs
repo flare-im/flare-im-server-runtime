@@ -167,13 +167,51 @@ where
             .routes
             .find(&gateway.audiences, request.method(), path)
     {
-        gateway.forward(binding, params, request).await
+        let result = gateway.forward(binding, params, request).await;
+        if binding.options.response() == ResponseMode::DataJson {
+            return private_data_response(result);
+        }
+        result
     } else if let Some(proxy) = gateway.passthrough.iter().find(|proxy| proxy.matches(path)) {
         proxy.forward(request).await
+    } else if gateway.audiences == [Audience::Service] {
+        let methods = gateway.routes.bindings().iter().filter(|binding| {
+            binding.options.audience() == Audience::Service
+                && binding.template.bind(path, Audience::Service).is_some()
+        });
+        if methods.count() > 0 {
+            return private_data_response(Err(GatewayError::new(
+                StatusCode::METHOD_NOT_ALLOWED,
+                "METHOD_NOT_ALLOWED",
+                "method not allowed for route",
+            )));
+        }
+        return private_data_response(Err(not_found()));
     } else {
         Err(not_found())
     };
     result.unwrap_or_else(IntoResponse::into_response)
+}
+
+fn private_data_response(result: Result<Response, GatewayError>) -> Response {
+    use http::header;
+    let mut response = match result {
+        Ok(response) => response,
+        Err(error) => {
+            let retry_after = error.retry_after_secs;
+            let mut response = (
+                error.status,
+                Json(serde_json::json!({"error": {"code": error.reason}})),
+            ).into_response();
+            if let Some(seconds) = retry_after {
+                response.headers_mut().insert(header::RETRY_AFTER, http::HeaderValue::from(seconds));
+            }
+            response
+        }
+    };
+    response.headers_mut().insert(header::CACHE_CONTROL, http::HeaderValue::from_static("no-store"));
+    response.headers_mut().insert(header::PRAGMA, http::HeaderValue::from_static("no-cache"));
+    response
 }
 
 impl<T> Gateway<T>

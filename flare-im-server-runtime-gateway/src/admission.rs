@@ -27,7 +27,7 @@ pub struct Budget {
     permits: Arc<Semaphore>,
     bucket: Mutex<Bucket>,
     config: BudgetConfig,
-    pub(crate) circuit: CircuitBreaker,
+    circuit: Arc<CircuitBreaker>,
 }
 
 struct Bucket {
@@ -52,7 +52,7 @@ impl Budget {
                 at: Instant::now(),
                 tokens: f64::from(config.burst),
             }),
-            circuit: CircuitBreaker::new(
+            circuit: Arc::new(CircuitBreaker::new(
                 label,
                 config.failure_threshold,
                 config.open_for,
@@ -60,6 +60,13 @@ impl Budget {
             ),
             config,
         })
+    }
+
+    /// Share this audience's breaker with other budgets and its private metrics.
+    #[must_use]
+    pub fn with_circuit(mut self, circuit: Arc<CircuitBreaker>) -> Self {
+        self.circuit = circuit;
+        self
     }
 
     pub(crate) fn enter(&self) -> Result<(OwnedSemaphorePermit, Ticket<'_>), GatewayError> {
