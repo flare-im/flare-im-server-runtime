@@ -25,7 +25,7 @@ pub struct GatewayError {
     pub reason: String,
     pub message: String,
     pub(crate) retryable: Option<bool>,
-    localized: Option<LocalizedFault>,
+    localized: Option<Box<LocalizedFault>>,
     client_data: Option<serde_json::Value>,
     pub(crate) retry_after_secs: Option<u64>,
 }
@@ -212,7 +212,7 @@ impl GatewayError {
         };
         let mut error = Self::new(http, reason.as_deref().unwrap_or(default_reason), message);
         error.retryable = retryable;
-        error.localized = localized;
+        error.localized = localized.map(Box::new);
         error
     }
 }
@@ -272,7 +272,7 @@ impl IntoResponse for GatewayError {
                 self.reason,
                 self.message,
             ),
-            error: self.localized,
+            error: self.localized.map(|fault| *fault),
         };
         let mut response = (self.status, Json(envelope)).into_response();
         if let Some(seconds) = retry_after {
