@@ -44,7 +44,6 @@ impl ConsulAgent {
     }
 }
 
-
 impl Default for ConsulAgent {
     fn default() -> Self {
         Self::new()

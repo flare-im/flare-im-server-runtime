@@ -39,10 +39,10 @@ pub use flare_im_server_runtime_messaging;
 pub use flare_im_server_runtime_transport;
 
 // Common module re-exports.
-/// Configuration loading (D21): the shared config tree.
-pub use flare_im_server_runtime_config as config;
 pub use flare_im_server_runtime_base::context;
 pub use flare_im_server_runtime_base::error;
+/// Configuration loading (D21): the shared config tree.
+pub use flare_im_server_runtime_config as config;
 
 pub use flare_im_server_runtime_base::context_mapping;
 

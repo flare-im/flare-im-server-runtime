@@ -171,10 +171,10 @@ pub fn build_core_jwt_token_validator(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
     use super::super::{TOKEN_EXPIRED_REASON, TokenClaims};
     use super::*;
     use std::collections::HashMap;
+    use std::time::Duration;
 
     #[derive(Clone)]
     struct StubValidator {
@@ -266,7 +266,9 @@ mod tests {
             &self,
             _request: TokenValidationRequest,
         ) -> std::result::Result<AuthenticatedPrincipal, AuthError> {
-            Err(AuthError::ProviderUnavailable("validator unavailable".into()))
+            Err(AuthError::ProviderUnavailable(
+                "validator unavailable".into(),
+            ))
         }
     }
 

@@ -8,8 +8,8 @@ use tokio::{
 
 use crate::errors::GatewayError;
 
-pub const WATCH_CONFIRM_INTERVAL: Duration = Duration::from_secs(20);
-pub const STALE_AFTER: Duration = Duration::from_secs(60);
+const WATCH_CONFIRM_INTERVAL: Duration = Duration::from_secs(20);
+const STALE_AFTER: Duration = Duration::from_secs(60);
 
 pub struct Versioned<T> {
     pub version: u64,

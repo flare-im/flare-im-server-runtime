@@ -15,8 +15,8 @@ pub use backend::DiscoveryBackend;
 pub use backend::consul::ConsulAgent;
 pub use balance::BalancedChannel;
 pub use config::{
-    BackendType, DiscoveryConfig, HealthCheckConfig, LoadBalanceStrategy, NamespaceConfig,
-    DiscoveryTuning, TagFilter, VersionConfig,
+    BackendType, DiscoveryConfig, DiscoveryTuning, HealthCheckConfig, LoadBalanceStrategy,
+    NamespaceConfig, TagFilter, VersionConfig,
 };
 pub use discover::{ChannelService, ServiceClient, ServiceDiscover, ServiceDiscoverUpdater};
 pub use factory::{DiscoveryFactory, ServiceRegistry};

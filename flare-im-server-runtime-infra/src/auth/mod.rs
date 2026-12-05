@@ -1,12 +1,12 @@
 pub mod api_key;
 pub mod api_key_policy;
 pub mod composite;
-pub mod management;
 pub mod credential_budget;
 pub mod credential_snapshot;
 pub mod credential_verifier;
 pub mod issuer;
 pub mod key_set;
+pub mod management;
 pub mod principal;
 pub mod provider;
 pub mod stated_reason;
@@ -17,9 +17,7 @@ pub mod workload;
 
 pub use composite::{CompositeTokenValidator, TrustedIssuer};
 pub use issuer::{CoreJwtTokenIssuer, IssuedToken, TokenIssueRequest, TokenIssuer};
-pub use key_set::{
-    KeySet, LEGACY_KID, kid, valid_kid,
-};
+pub use key_set::{KeySet, LEGACY_KID, kid, valid_kid};
 pub use principal::{
     AuthError, AuthenticatedPrincipal, TOKEN_EXPIRED_REASON, TokenValidationRequest, TokenValidator,
 };

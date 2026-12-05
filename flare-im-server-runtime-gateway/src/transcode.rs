@@ -20,7 +20,9 @@ use http::{
     uri::PathAndQuery,
 };
 use prost::Message;
-use prost_reflect::{DynamicMessage, FieldDescriptor, Kind, MessageDescriptor, ReflectMessage, SerializeOptions};
+use prost_reflect::{
+    DynamicMessage, FieldDescriptor, Kind, MessageDescriptor, ReflectMessage, SerializeOptions,
+};
 use prost_types::field_options::JsType;
 use serde_json::{Map, Value, json};
 use tonic::{
@@ -36,7 +38,7 @@ use crate::{
     routes::{Binding, field_at},
 };
 
-pub fn decode_request(
+pub(crate) fn decode_request(
     binding: &Binding,
     params: &[(String, String)],
     query: Option<&str>,
@@ -145,7 +147,10 @@ pub fn encode_json(message: &DynamicMessage) -> Result<Value, serde_json::Error>
     encode_json_fields(message, false)
 }
 
-fn encode_json_fields(message: &DynamicMessage, emit_defaults: bool) -> Result<Value, serde_json::Error> {
+fn encode_json_fields(
+    message: &DynamicMessage,
+    emit_defaults: bool,
+) -> Result<Value, serde_json::Error> {
     let mut json = message.serialize_with_options(
         serde_json::value::Serializer,
         &SerializeOptions::new()
@@ -200,12 +205,14 @@ fn stringify_exact_integers(descriptor: &MessageDescriptor, value: &mut Value) {
 fn stringify_field(field: &FieldDescriptor, value: &mut Value) {
     if let Kind::Message(descriptor) = field.kind() {
         stringify_exact_integers(&descriptor, value);
-    } else if uses_decimal_string(field) && let Value::Number(number) = value {
+    } else if uses_decimal_string(field)
+        && let Value::Number(number) = value
+    {
         *value = Value::String(number.to_string());
     }
 }
 
-pub async fn call<T>(
+pub(crate) async fn call<T>(
     binding: &Binding,
     upstream: T,
     message: DynamicMessage,
@@ -519,7 +526,10 @@ fn response_headers(metadata: &MetadataMap) -> Result<HeaderMap, GatewayError> {
             );
         }
     }
-    if metadata.get("idempotent-replayed").is_some_and(|value| value == "true") {
+    if metadata
+        .get("idempotent-replayed")
+        .is_some_and(|value| value == "true")
+    {
         headers.insert("idempotent-replayed", HeaderValue::from_static("true"));
     }
     Ok(headers)

@@ -1,12 +1,17 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use flare_grpc_proto::flare::gateway::v1::route::{Audience, Auth, Kind as OperationKind, Requirement, Response, Scope};
+use flare_grpc_proto::flare::gateway::v1::route::{
+    Audience, Auth, Kind as OperationKind, Requirement, Response, Scope,
+};
 use prost_reflect::{FieldDescriptor, Kind, MessageDescriptor};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::routes::{Binding, Routes, field_at};
-use crate::{context::STAFF_REAUTH_HEADER, transcode::{JSON_VALUE, uses_decimal_string}};
+use crate::{
+    context::STAFF_REAUTH_HEADER,
+    transcode::{JSON_VALUE, uses_decimal_string},
+};
 
 #[derive(Serialize)]
 pub struct CatalogEntry {
@@ -67,7 +72,11 @@ impl Catalog {
                 audience,
                 scope,
                 permission: options.permission.clone(),
-                kind: if options.kind() == OperationKind::Command { "command" } else { "query" },
+                kind: if options.kind() == OperationKind::Command {
+                    "command"
+                } else {
+                    "query"
+                },
                 audit_reason_required: options.audit_reason() == Requirement::Required,
                 idempotency_required: options.idempotency() == Requirement::Required,
             };

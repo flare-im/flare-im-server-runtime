@@ -29,11 +29,15 @@ use flare_grpc_proto::{
 use flare_im_server_runtime_gateway::{
     AudienceConfig, Gateway,
     admission::{Budget, BudgetConfig},
-    auth::{ApiKeyProvider, AuthProvider, AuthRequest, ExchangeRequest, Issuer, SignedStaffProvider},
+    auth::{
+        ApiKeyProvider, AuthProvider, AuthRequest, ExchangeRequest, Issuer, SignedStaffProvider,
+    },
     catalog::Catalog,
     context::RpcContextLayer,
     errors::GatewayError,
-    routes::{Binding, INSPECT_SERVICE, InspectionConfig, Routes, descriptor_digest, inspection_channel},
+    routes::{
+        Binding, INSPECT_SERVICE, InspectionConfig, Routes, descriptor_digest, inspection_channel,
+    },
     snapshot::{Snapshot, Versioned},
     transcode::{BytesCodec, encode_json},
 };
@@ -87,11 +91,19 @@ fn routes() -> Routes {
 #[test]
 fn deployment_ceilings_can_only_reduce_route_limits() {
     let declared = routes();
-    let limited = declared.clone().with_limits(128, Some(Duration::from_millis(250)));
+    let limited = declared
+        .clone()
+        .with_limits(128, Some(Duration::from_millis(250)));
     assert_eq!(limited.digest(), declared.digest());
     for (original, bounded) in declared.bindings().iter().zip(limited.bindings()) {
-        assert_eq!(bounded.options.max_body_bytes, original.options.max_body_bytes.min(128));
-        assert_eq!(bounded.deadline(), original.deadline().min(Duration::from_millis(250)));
+        assert_eq!(
+            bounded.options.max_body_bytes,
+            original.options.max_body_bytes.min(128)
+        );
+        assert_eq!(
+            bounded.deadline(),
+            original.deadline().min(Duration::from_millis(250))
+        );
     }
 }
 
@@ -119,7 +131,10 @@ fn protobuf_jstype_preserves_exact_integers_in_json_and_openapi() {
     assert_eq!(cursor_fields["sequence"]["type"], "string");
     assert_eq!(cursor_fields["at_ms"]["type"], "integer");
     let result_fields = &schemas["example.v1.Result"]["properties"];
-    assert_eq!(result_fields["signed_watermarks"]["items"]["type"], "string");
+    assert_eq!(
+        result_fields["signed_watermarks"]["items"]["type"],
+        "string"
+    );
     assert_eq!(result_fields["signed_count"]["type"], "integer");
 }
 
@@ -198,7 +213,10 @@ impl UnaryService<Bytes> for Get {
     fn call(&mut self, request: tonic::Request<Bytes>) -> Self::Future {
         assert!(!request.metadata().contains_key("x-app-id"));
         Box::pin(async move {
-            let exchange = request.metadata().get("x-gateway-exchange-fixture").cloned();
+            let exchange = request
+                .metadata()
+                .get("x-gateway-exchange-fixture")
+                .cloned();
             let request = GetRequest::decode(request.into_inner()).unwrap();
             if request.item_id == "exchange-retained" {
                 assert_eq!(exchange.unwrap(), "from-gateway");
@@ -304,7 +322,8 @@ async fn serve_with_exchange(
     let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = socket.local_addr().unwrap();
     let protected = RpcContextLayer::new(routes, verifier, 1024)
-        .with_exchange_rpcs(allowed).layer(FixtureService);
+        .with_exchange_rpcs(allowed)
+        .layer(FixtureService);
     tokio::spawn(async move {
         Server::builder()
             .add_service(protected)
@@ -340,14 +359,14 @@ struct ExchangeFixture;
 
 #[async_trait]
 impl AuthProvider for ExchangeFixture {
-    async fn authenticate(&self, request: AuthRequest<'_>) -> Result<SignedContextIdentity, GatewayError> {
+    async fn authenticate(
+        &self,
+        request: AuthRequest<'_>,
+    ) -> Result<SignedContextIdentity, GatewayError> {
         UserFixture.authenticate(request).await
     }
 
-    fn exchange_request(
-        &self,
-        request: ExchangeRequest<'_>,
-    ) -> Result<HeaderMap, GatewayError> {
+    fn exchange_request(&self, request: ExchangeRequest<'_>) -> Result<HeaderMap, GatewayError> {
         assert_eq!(request.peer_ip, Some("127.0.0.1".parse().unwrap()));
         assert_eq!(request.identity.actor_id, "user-a");
         assert_eq!(request.identity.app_id, "app-a");
@@ -368,8 +387,14 @@ impl AuthProvider for ExchangeFixture {
     ) -> Result<HeaderMap, GatewayError> {
         let mut headers = HeaderMap::new();
         if metadata.get("x-gateway-exchange-secret") == Some(&"fixture-secret".parse().unwrap()) {
-            headers.append("set-cookie", HeaderValue::from_static("access=one; Secure; HttpOnly"));
-            headers.append("set-cookie", HeaderValue::from_static("refresh=two; Secure; HttpOnly"));
+            headers.append(
+                "set-cookie",
+                HeaderValue::from_static("access=one; Secure; HttpOnly"),
+            );
+            headers.append(
+                "set-cookie",
+                HeaderValue::from_static("refresh=two; Secure; HttpOnly"),
+            );
         }
         Ok(headers)
     }
@@ -381,14 +406,27 @@ async fn credential_exchange_keeps_only_host_selected_metadata() {
     let (signer, verifier, _) = keys(88);
     let allowed = serve_with_exchange(&routes, verifier.clone(), [GET_RPC.to_owned()]).await;
     let denied = serve(&routes, verifier).await;
-    for (channel, item) in [(allowed, "exchange-retained"), (denied, "exchange-stripped")] {
+    for (channel, item) in [
+        (allowed, "exchange-retained"),
+        (denied, "exchange-stripped"),
+    ] {
         let router = Gateway::new(
             routes.clone(),
-            HashMap::from([(Audience::User, audience(ExchangeFixture, signer.clone(), channel))]),
+            HashMap::from([(
+                Audience::User,
+                audience(ExchangeFixture, signer.clone(), channel),
+            )]),
             vec![],
-        ).unwrap().router();
+        )
+        .unwrap()
+        .router();
         let path = format!("/v1/apps/app-a/items/{item}");
-        let (status, headers, _) = http(&router, &path, &[("x-gateway-exchange-fixture", "from-client")]).await;
+        let (status, headers, _) = http(
+            &router,
+            &path,
+            &[("x-gateway-exchange-fixture", "from-client")],
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(headers.get_all("set-cookie").iter().count(), 2);
         assert!(!headers.contains_key("x-gateway-exchange-secret"));

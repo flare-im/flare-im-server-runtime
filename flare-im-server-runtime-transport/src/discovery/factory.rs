@@ -9,7 +9,7 @@ use tokio::sync::mpsc;
 use tokio::time::{Duration, interval};
 use tracing::{error, info, warn};
 
-
+use crate::discovery::DiscoveryTuning;
 use crate::discovery::backend::consul::{ConsulAgent, ConsulBackend};
 use crate::discovery::backend::dns::DnsBackend;
 use crate::discovery::backend::etcd::EtcdBackend;
@@ -18,7 +18,6 @@ use crate::discovery::{
     BackendType, DiscoveryBackend, DiscoveryConfig, HealthCheckConfig, LoadBalanceStrategy,
     ServiceDiscover, ServiceDiscoverUpdater, ServiceInstance,
 };
-use crate::discovery::DiscoveryTuning;
 
 /// 服务发现工厂
 pub struct DiscoveryFactory;

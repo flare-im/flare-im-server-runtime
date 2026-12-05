@@ -15,9 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Sha256, Sha384, Sha512};
 use uuid::Uuid;
 
-use super::key_set::{
-    KeySet, LEGACY_KID, valid_kid,
-};
+use super::key_set::{KeySet, LEGACY_KID, valid_kid};
 use super::store::TokenStore;
 pub mod application;
 

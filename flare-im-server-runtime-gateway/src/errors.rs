@@ -93,7 +93,11 @@ impl GatewayError {
         )
     }
 
-    pub fn rpc_http_status(http: StatusCode, reason: impl Into<String>, public_message: &str) -> Status {
+    pub fn rpc_http_status(
+        http: StatusCode,
+        reason: impl Into<String>,
+        public_message: &str,
+    ) -> Status {
         let code = match http {
             StatusCode::UNPROCESSABLE_ENTITY => Code::FailedPrecondition,
             StatusCode::BAD_GATEWAY => Code::Unavailable,
@@ -103,9 +107,14 @@ impl GatewayError {
             StatusCode::SERVICE_UNAVAILABLE => Code::Unavailable,
             _ => Code::PermissionDenied,
         };
-        Self::rpc_status_with_metadata(code, reason.into(), public_message, [
-            ("http_status".into(), http.as_u16().to_string()),
-        ].into_iter().collect())
+        Self::rpc_status_with_metadata(
+            code,
+            reason.into(),
+            public_message,
+            [("http_status".into(), http.as_u16().to_string())]
+                .into_iter()
+                .collect(),
+        )
     }
 
     fn rpc_status_with_metadata(
@@ -158,12 +167,15 @@ impl GatewayError {
             })
             .and_then(|detail| ErrorInfo::decode(detail.value.as_slice()).ok())
             .or_else(|| {
-                flare_im_server_runtime_base::error::grpc::decode_error_detail(&status)
-                    .map(|detail| ErrorInfo {
+                flare_im_server_runtime_base::error::grpc::decode_error_detail(&status).map(
+                    |detail| ErrorInfo {
                         reason: detail.reason,
-                        metadata: [("http_status".into(), detail.code.to_string())].into_iter().collect(),
+                        metadata: [("http_status".into(), detail.code.to_string())]
+                            .into_iter()
+                            .collect(),
                         ..Default::default()
-                    })
+                    },
+                )
             });
         let retryable = info
             .as_ref()
@@ -171,7 +183,9 @@ impl GatewayError {
             .and_then(|value| value.parse::<bool>().ok());
         let http = match (
             status.code(),
-            info.as_ref().and_then(|info| info.metadata.get("http_status")).map(String::as_str),
+            info.as_ref()
+                .and_then(|info| info.metadata.get("http_status"))
+                .map(String::as_str),
         ) {
             (Code::FailedPrecondition, Some("422")) => StatusCode::UNPROCESSABLE_ENTITY,
             (Code::Unavailable, Some("502")) => StatusCode::BAD_GATEWAY,
@@ -239,12 +253,19 @@ struct GatewayErrorEnvelope {
 impl IntoResponse for GatewayError {
     fn into_response(self) -> Response {
         if let Some(data) = self.client_data {
-            return (self.status, Json(serde_json::json!({"code": self.reason, "data": data}))).into_response();
+            return (
+                self.status,
+                Json(serde_json::json!({"code": self.reason, "data": data})),
+            )
+                .into_response();
         }
-        let retry_after = self.retry_after_secs.or_else(|| matches!(
-            self.reason.as_str(),
-            "AUTH_MATERIAL_NOT_READY" | "AUTH_MATERIAL_STALE"
-        ).then_some(1));
+        let retry_after = self.retry_after_secs.or_else(|| {
+            matches!(
+                self.reason.as_str(),
+                "AUTH_MATERIAL_NOT_READY" | "AUTH_MATERIAL_STALE"
+            )
+            .then_some(1)
+        });
         let envelope = GatewayErrorEnvelope {
             response: ApiResponse::<()>::error(
                 i32::from(self.status.as_u16()),
@@ -255,10 +276,9 @@ impl IntoResponse for GatewayError {
         };
         let mut response = (self.status, Json(envelope)).into_response();
         if let Some(seconds) = retry_after {
-            response.headers_mut().insert(
-                http::header::RETRY_AFTER,
-                http::HeaderValue::from(seconds),
-            );
+            response
+                .headers_mut()
+                .insert(http::header::RETRY_AFTER, http::HeaderValue::from(seconds));
         }
         response
     }

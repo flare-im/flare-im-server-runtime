@@ -132,7 +132,9 @@ impl Evidence {
                 if reason.len() > 1536
                     || reason.as_bytes().iter().enumerate().any(|(index, byte)| {
                         *byte == b'%'
-                            && !reason.as_bytes().get(index + 1..index + 3)
+                            && !reason
+                                .as_bytes()
+                                .get(index + 1..index + 3)
                                 .is_some_and(|digits| digits.iter().all(u8::is_ascii_hexdigit))
                     })
                 {
