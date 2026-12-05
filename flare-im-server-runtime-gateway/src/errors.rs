@@ -290,6 +290,13 @@ mod tests {
     use axum::body::to_bytes;
     use serde_json::{Value, json};
 
+    #[test]
+    fn gateway_error_stays_below_clippy_large_result_threshold() {
+        let size = std::mem::size_of::<GatewayError>();
+        println!("GatewayError: {size} bytes");
+        assert!(size < 128, "GatewayError is {size} bytes");
+    }
+
     #[tokio::test]
     async fn the_http_error_preserves_public_fault_parameters_and_machine_reason() {
         let status = GatewayError::rpc_fault_status(
