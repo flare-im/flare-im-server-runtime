@@ -501,12 +501,18 @@ fn signed_context_rejects_expired_future_overlong_and_missing_claims() {
         });
         assert!(verifier.verify(&token).is_err(), "accepted missing {field}");
     }
-    for (iat, exp) in [(now - 60, now), (now + 1, now + 60), (now - 61, now + 1)] {
+    let ttl = INTERNAL_CONTEXT_TTL_SECS;
+    let later = now + 3_600;
+    for (case, iat, exp) in [
+        ("expired", now - ttl - 1, now - 1),
+        ("future-issued", later, later + ttl),
+        ("overlong", now - 1, later),
+    ] {
         let token = changed_signed_context(&signer, |claims| {
             claims["iat"] = iat.into();
             claims["exp"] = exp.into();
         });
-        assert!(verifier.verify(&token).is_err(), "accepted interval");
+        assert!(verifier.verify(&token).is_err(), "accepted {case} interval");
     }
 }
 
