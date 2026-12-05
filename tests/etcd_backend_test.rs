@@ -10,6 +10,7 @@ use flare_im_server_runtime::discovery::{
 use serde_json::json;
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::time::Duration;
 
 /// 测试辅助函数：创建 etcd 配置
 fn create_etcd_config() -> DiscoveryConfig {
@@ -69,7 +70,8 @@ async fn test_etcd_register_and_discover() {
         .unwrap_or_else(|e| panic!("etcd not available at localhost:2379: {e}"));
 
     // 创建测试实例
-    let instance1 = create_test_instance("instance-1", 8080);
+    let mut instance1 = create_test_instance("instance-1", 8080);
+    instance1.namespace = None;
     let instance2 = create_test_instance("instance-2", 8081);
 
     // 注册实例
@@ -98,7 +100,10 @@ async fn test_etcd_register_and_discover() {
 
     // 验证实例
     let found_instance1 = instances.iter().find(|i| i.instance_id == "instance-1");
-    assert!(found_instance1.is_some(), "Should find instance-1");
+    assert_eq!(
+        found_instance1.and_then(|instance| instance.namespace.as_deref()),
+        Some("test")
+    );
 
     let found_instance2 = instances.iter().find(|i| i.instance_id == "instance-2");
     assert!(found_instance2.is_some(), "Should find instance-2");
@@ -145,9 +150,18 @@ async fn test_etcd_namespace_filtering() {
     );
     assert_eq!(instances[0].instance_id, "instance-1");
 
-    // 清理
-    backend.unregister("instance-1").await.ok();
-    backend.unregister("instance-2").await.ok();
+    backend
+        .unregister("instance-1")
+        .await
+        .expect("unregister test instance");
+    let mut production = config;
+    production.namespace.as_mut().unwrap().default = Some("production".to_string());
+    EtcdBackend::new(&production)
+        .await
+        .expect("connect to production namespace")
+        .unregister("instance-2")
+        .await
+        .expect("unregister production instance");
 }
 
 #[tokio::test]
@@ -297,22 +311,20 @@ async fn test_etcd_watch() {
         .await
         .expect("Failed to start watch");
 
-    // 注册新实例（应该在 watch 中收到通知）
     let instance = create_test_instance("instance-1", 8080);
-    backend
-        .register(instance.clone())
-        .await
-        .expect("Failed to register instance");
-
-    // 等待 watch 事件（设置超时）
-    let watch_result =
-        tokio::time::timeout(tokio::time::Duration::from_secs(5), receiver.recv()).await;
-
-    if let Ok(Some(_)) = watch_result {
-        println!("✅ Watch event received");
-    } else {
-        println!("⚠️  Watch event timeout (may be normal if watch is not fully implemented)");
-    }
+    let observed = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            backend.register(instance.clone()).await.expect("register");
+            if let Ok(observed) =
+                tokio::time::timeout(Duration::from_millis(100), receiver.recv()).await
+            {
+                break observed.expect("watch should remain open");
+            }
+        }
+    })
+    .await
+    .expect("receive registered instance before timeout");
+    assert_eq!(observed.instance_id, instance.instance_id);
 
     // 清理
     backend.unregister("instance-1").await.ok();

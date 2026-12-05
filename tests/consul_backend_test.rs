@@ -5,11 +5,13 @@
 
 use flare_im_server_runtime::discovery::backend::consul::{ConsulAgent, ConsulBackend};
 use flare_im_server_runtime::discovery::{
-    BackendType, DiscoveryBackend, DiscoveryConfig, NamespaceConfig, ServiceInstance,
+    BackendType, DiscoveryBackend, DiscoveryConfig, DiscoveryTuning, NamespaceConfig,
+    ServiceInstance,
 };
 use serde_json::json;
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::time::Duration;
 
 /// 测试辅助函数：创建 Consul 配置
 fn create_consul_config() -> DiscoveryConfig {
@@ -18,7 +20,10 @@ fn create_consul_config() -> DiscoveryConfig {
     backend_config.insert("service_type".to_string(), json!("test-service"));
 
     DiscoveryConfig {
-        tuning: Default::default(),
+        tuning: DiscoveryTuning {
+            discover_cache_ttl_secs: 1,
+            ..DiscoveryTuning::default()
+        },
         backend: BackendType::Consul,
         backend_config,
         namespace: Some(NamespaceConfig {
@@ -48,6 +53,14 @@ fn create_test_instance(id: &str, port: u16) -> ServiceInstance {
     .with_health(true)
 }
 
+async fn register_passing(backend: &ConsulBackend, instance: &ServiceInstance) {
+    backend.register(instance.clone()).await.expect("register");
+    backend
+        .heartbeat(instance)
+        .await
+        .expect("publish heartbeat");
+}
+
 #[tokio::test]
 #[ignore = "requires a running Consul at localhost:8500"]
 async fn test_consul_backend_creation() {
@@ -72,14 +85,8 @@ async fn test_consul_register_and_discover() {
     let instance2 = create_test_instance("instance-2", 8081);
 
     // 注册实例
-    backend
-        .register(instance1.clone())
-        .await
-        .expect("Failed to register instance 1");
-    backend
-        .register(instance2.clone())
-        .await
-        .expect("Failed to register instance 2");
+    register_passing(&backend, &instance1).await;
+    register_passing(&backend, &instance2).await;
 
     // 等待 Consul 同步
     tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
@@ -120,14 +127,8 @@ async fn test_consul_namespace_filtering() {
     let instance1 = create_test_instance("instance-1", 8080).with_namespace("test");
     let instance2 = create_test_instance("instance-2", 8081).with_namespace("production");
 
-    backend
-        .register(instance1.clone())
-        .await
-        .expect("Failed to register instance 1");
-    backend
-        .register(instance2.clone())
-        .await
-        .expect("Failed to register instance 2");
+    register_passing(&backend, &instance1).await;
+    register_passing(&backend, &instance2).await;
 
     tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
 
@@ -137,9 +138,8 @@ async fn test_consul_namespace_filtering() {
         .await
         .expect("Failed to discover services");
 
-    // Consul 的命名空间过滤可能通过标签实现
-    // 这里验证至少有一个实例
-    assert!(!instances.is_empty(), "Should find instances");
+    assert_eq!(instances.len(), 1);
+    assert_eq!(instances[0].instance_id, instance1.instance_id);
 
     // 清理
     backend.unregister("instance-1").await.ok();
@@ -159,14 +159,8 @@ async fn test_consul_version_filtering() {
     let instance1 = create_test_instance("instance-1", 8080).with_version("v1.0.0");
     let instance2 = create_test_instance("instance-2", 8081).with_version("v2.0.0");
 
-    backend
-        .register(instance1.clone())
-        .await
-        .expect("Failed to register instance 1");
-    backend
-        .register(instance2.clone())
-        .await
-        .expect("Failed to register instance 2");
+    register_passing(&backend, &instance1).await;
+    register_passing(&backend, &instance2).await;
 
     tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
 
@@ -176,12 +170,8 @@ async fn test_consul_version_filtering() {
         .await
         .expect("Failed to discover services");
 
-    // 验证版本过滤
-    for instance in &instances {
-        if let Some(version) = &instance.version {
-            assert_eq!(version, "v1.0.0", "All instances should be v1.0.0");
-        }
-    }
+    assert_eq!(instances.len(), 1);
+    assert_eq!(instances[0].version.as_deref(), Some("v1.0.0"));
 
     // 清理
     backend.unregister("instance-1").await.ok();
@@ -205,14 +195,8 @@ async fn test_consul_tag_filtering() {
         .with_tag("environment", "production")
         .with_tag("region", "us-east-1");
 
-    backend
-        .register(instance1.clone())
-        .await
-        .expect("Failed to register instance 1");
-    backend
-        .register(instance2.clone())
-        .await
-        .expect("Failed to register instance 2");
+    register_passing(&backend, &instance1).await;
+    register_passing(&backend, &instance2).await;
 
     tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
 
@@ -225,14 +209,8 @@ async fn test_consul_tag_filtering() {
         .await
         .expect("Failed to discover services");
 
-    // 验证标签过滤
-    for instance in &instances {
-        assert_eq!(
-            instance.tags.get("environment").unwrap(),
-            "test",
-            "All instances should have environment=test"
-        );
-    }
+    assert_eq!(instances.len(), 1);
+    assert_eq!(instances[0].instance_id, instance1.instance_id);
 
     // 清理
     backend.unregister("instance-1").await.ok();
@@ -250,10 +228,7 @@ async fn test_consul_unregister() {
 
     // 注册实例
     let instance = create_test_instance("instance-1", 8080);
-    backend
-        .register(instance.clone())
-        .await
-        .expect("Failed to register instance");
+    register_passing(&backend, &instance).await;
 
     tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
 
@@ -270,14 +245,23 @@ async fn test_consul_unregister() {
         .await
         .expect("Failed to unregister instance");
 
-    tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-
-    // 验证实例已删除
-    let instances = backend
-        .discover("test-service", None, None, None)
-        .await
-        .expect("Failed to discover services");
-    assert!(!instances.iter().any(|i| i.instance_id == "instance-1"));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let instances = backend
+                .discover("test-service", None, None, None)
+                .await
+                .expect("discover after deregistration");
+            if instances
+                .iter()
+                .all(|instance| instance.instance_id != "instance-1")
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("deregistered instance should disappear");
 }
 
 #[tokio::test]
@@ -297,20 +281,13 @@ async fn test_consul_watch() {
 
     // 注册新实例（应该在 watch 中收到通知）
     let instance = create_test_instance("instance-1", 8080);
-    backend
-        .register(instance.clone())
+    register_passing(&backend, &instance).await;
+
+    let observed = tokio::time::timeout(Duration::from_secs(10), receiver.recv())
         .await
-        .expect("Failed to register instance");
-
-    // 等待 watch 事件（设置超时）
-    let watch_result =
-        tokio::time::timeout(tokio::time::Duration::from_secs(10), receiver.recv()).await;
-
-    if let Ok(Some(_)) = watch_result {
-        println!("✅ Watch event received");
-    } else {
-        println!("⚠️  Watch event timeout (may be normal if watch is not fully implemented)");
-    }
+        .expect("receive registered instance before timeout")
+        .expect("watch should remain open");
+    assert_eq!(observed.instance_id, instance.instance_id);
 
     // 清理
     backend.unregister("instance-1").await.ok();
@@ -325,25 +302,38 @@ async fn test_consul_health_check() {
         .await
         .unwrap_or_else(|e| panic!("Consul not available at localhost:8500: {e}"));
 
-    // 注册实例（Consul 会自动进行健康检查）
     let instance = create_test_instance("instance-1", 8080);
-    backend
-        .register(instance.clone())
-        .await
-        .expect("Failed to register instance");
+    backend.register(instance.clone()).await.expect("register");
 
-    tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-
-    // 发现服务（只返回健康的实例）
-    let instances = backend
+    let before_heartbeat = backend
         .discover("test-service", None, None, None)
         .await
-        .expect("Failed to discover services");
+        .expect("discover before first heartbeat");
+    assert!(before_heartbeat.is_empty());
 
-    // Consul 的健康检查由 Consul 自己管理
-    // 这里验证至少能发现实例
-    assert!(!instances.is_empty(), "Should discover healthy instances");
-
-    // 清理
-    backend.unregister("instance-1").await.ok();
+    backend
+        .heartbeat(&instance)
+        .await
+        .expect("publish heartbeat");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let instances = backend
+                .discover("test-service", None, None, None)
+                .await
+                .expect("discover after heartbeat");
+            if instances
+                .iter()
+                .any(|live| live.instance_id == instance.instance_id)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("healthy instance should appear");
+    backend
+        .unregister(&instance.instance_id)
+        .await
+        .expect("unregister");
 }

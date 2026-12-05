@@ -69,67 +69,37 @@ impl DiscoveryBackend for EtcdBackend {
         version: Option<&str>,
         tags: Option<&HashMap<String, String>>,
     ) -> Result<Vec<ServiceInstance>, Box<dyn std::error::Error + Send + Sync>> {
-        // 如果没有指定 namespace，需要搜索所有可能的 namespace
-        // 简化实现：先尝试默认 namespace，如果指定了则只搜索指定的
-        let mut key_prefixes = Vec::new();
-        if let Some(ns) = namespace {
-            key_prefixes.push(self.service_key(service_type, None, Some(ns)));
-        } else {
-            // 如果没有指定 namespace，搜索所有常见的 namespace
-            // 注意：这是一个简化实现，实际应该支持配置多个 namespace 或搜索所有
-            key_prefixes.push(self.service_key(service_type, None, Some("flare")));
-            key_prefixes.push(self.service_key(service_type, None, Some("flare-test")));
-            key_prefixes.push(self.service_key(service_type, None, Some("default")));
-        }
+        let key_prefix = self.service_key(service_type, None, namespace);
+        let response = self
+            .client
+            .lock()
+            .await
+            .get(key_prefix, Some(GetOptions::new().with_prefix()))
+            .await?;
 
-        let mut client = self.client.lock().await;
-        let mut instances = Vec::new();
-
-        for key_prefix in key_prefixes {
-            let opts = GetOptions::new().with_prefix();
-            if let Ok(resp) = client.get(key_prefix.clone(), Some(opts)).await {
-                for kv in resp.kvs() {
-                    if let Ok(instance) = serde_json::from_slice::<ServiceInstance>(kv.value()) {
-                        // 过滤命名空间
-                        if let Some(ns) = namespace
-                            && !instance.matches_namespace(Some(ns))
-                        {
-                            continue;
-                        }
-
-                        // 过滤版本
-                        if let Some(ver) = version
-                            && !instance.matches_version(Some(ver))
-                        {
-                            continue;
-                        }
-
-                        // 过滤标签
-                        if let Some(tag_filters) = tags
-                            && !instance.matches_tags(tag_filters)
-                        {
-                            continue;
-                        }
-
-                        instances.push(instance);
-                    }
-                }
-            }
-        }
-
-        Ok(instances)
+        Ok(response
+            .kvs()
+            .iter()
+            .filter_map(|kv| serde_json::from_slice::<ServiceInstance>(kv.value()).ok())
+            .filter(|instance| {
+                instance.matches_namespace(namespace)
+                    && instance.matches_version(version)
+                    && tags.is_none_or(|tags| instance.matches_tags(tags))
+            })
+            .collect())
     }
 
     async fn register(
         &self,
-        instance: ServiceInstance,
+        mut instance: ServiceInstance,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        // 使用 instance 中的 namespace，如果没有则使用默认值
-        let namespace = instance.namespace.as_deref().unwrap_or("flare");
+        instance
+            .namespace
+            .get_or_insert_with(|| self.default_namespace.clone());
         let key = self.service_key(
             &instance.service_type,
             Some(&instance.instance_id),
-            Some(namespace),
+            instance.namespace.as_deref(),
         );
         let value = serde_json::to_vec(&instance)?;
 

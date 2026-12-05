@@ -88,8 +88,6 @@ pub struct ConsulBackend {
     consul_url: String,
     /// 注册与发现的调优值
     tuning: crate::discovery::DiscoveryTuning,
-    /// 默认命名空间（用于 unregister 等操作）
-    _default_namespace: String,
 }
 
 impl ConsulBackend {
@@ -105,34 +103,12 @@ impl ConsulBackend {
             .map(|s| s.to_string())
             .unwrap_or_else(|| "http://localhost:8500".to_string());
 
-        let default_namespace = config
-            .namespace
-            .as_ref()
-            .and_then(|ns| ns.default.clone())
-            .unwrap_or_else(|| "default".to_string());
-
         Ok(Self {
             http_client: agent.http.clone(),
             discover_cache: agent.discover_cache.clone(),
             consul_url,
             tuning: config.tuning.clone(),
-            _default_namespace: default_namespace,
         })
-    }
-
-    /// 更新 TTL 检查状态（用于 Consul TTL 健康检查）
-    ///
-    /// # 参数
-    /// * `check_id` - 检查 ID，格式为 "service:<instance_id>"
-    /// * `status` - 状态："pass", "warn", "fail"
-    pub async fn update_ttl_check(
-        &self,
-        check_id: &str,
-        status: &str,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let url = format!("{}/v1/agent/check/{}/{}", self.consul_url, status, check_id);
-        self.http_client.put(&url).send().await?;
-        Ok(())
     }
 }
 
@@ -443,7 +419,12 @@ impl DiscoveryBackend for ConsulBackend {
             "Check": check
         });
 
-        self.http_client.put(&url).json(&payload).send().await?;
+        self.http_client
+            .put(&url)
+            .json(&payload)
+            .send()
+            .await?
+            .error_for_status()?;
 
         Ok(())
     }
@@ -485,7 +466,11 @@ impl DiscoveryBackend for ConsulBackend {
             "{}/v1/agent/service/deregister/{}",
             self.consul_url, instance_id
         );
-        self.http_client.put(&url).send().await?;
+        self.http_client
+            .put(&url)
+            .send()
+            .await?
+            .error_for_status()?;
         Ok(())
     }
 
@@ -496,41 +481,47 @@ impl DiscoveryBackend for ConsulBackend {
         tokio::sync::mpsc::Receiver<ServiceInstance>,
         Box<dyn std::error::Error + Send + Sync>,
     > {
-        // Consul watch 实现
-        let (_tx, rx) = tokio::sync::mpsc::channel(100);
+        let (tx, rx) = tokio::sync::mpsc::channel(100);
         let http_client = self.http_client.clone();
-        let consul_url = self.consul_url.clone();
         let service_type = service_type.to_string();
+        let url = format!("{}/v1/health/service/{}", self.consul_url, service_type);
 
         tokio::spawn(async move {
             let mut index = 0u64;
             loop {
-                let url = format!("{}/v1/health/service/{}", consul_url, service_type);
-                let resp = http_client
+                let query = [("passing", "true"), ("wait", "10s")];
+                let request = http_client
                     .get(&url)
-                    .query(&[
-                        ("passing", "true"),
-                        ("index", &index.to_string()),
-                        ("wait", "10s"),
-                    ])
-                    .send()
-                    .await;
-
-                if let Ok(resp) = resp {
-                    if let Some(new_index) = resp
-                        .headers()
-                        .get("X-Consul-Index")
-                        .and_then(|v| v.to_str().ok())
-                        .and_then(|s| s.parse::<u64>().ok())
+                    .query(&query)
+                    .query(&[("index", index)])
+                    .send();
+                let response = tokio::select! {
+                    () = tx.closed() => return,
+                    response = request => response.and_then(reqwest::Response::error_for_status),
+                };
+                let Ok(response) = response else {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    continue;
+                };
+                let next_index = response
+                    .headers()
+                    .get("X-Consul-Index")
+                    .and_then(|header| header.to_str().ok())
+                    .and_then(|header| header.parse::<u64>().ok())
+                    .unwrap_or_default();
+                if next_index == index {
+                    continue;
+                }
+                index = if next_index < index { 0 } else { next_index };
+                let Ok(services) = response.json::<Vec<serde_json::Value>>().await else {
+                    continue;
+                };
+                for service in services {
+                    if let Ok(Some(instance)) =
+                        instance_from_health_entry(&service_type, &service).await
+                        && tx.send(instance).await.is_err()
                     {
-                        index = new_index;
-                    }
-
-                    // 解析响应并发送实例
-                    if let Ok(services) = resp.json::<Vec<serde_json::Value>>().await {
-                        // 解析并发送实例（简化实现）
-                        // 实际应该调用 discover 方法并发送实例
-                        let _ = services; // 暂时忽略，避免未使用变量警告
+                        return;
                     }
                 }
             }
