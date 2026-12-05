@@ -44,6 +44,7 @@ pub struct Gateway<T = Channel> {
     upstream: HashMap<Audience, AudienceConfig<T>>,
     passthrough: Vec<Passthrough>,
     openapi: serde_json::Value,
+    data_error_code: fn(&GatewayError) -> &str,
 }
 
 impl Gateway {
@@ -109,6 +110,7 @@ where
             upstream,
             passthrough,
             openapi,
+            data_error_code: |error| &error.reason,
         })
     }
 
@@ -119,6 +121,12 @@ where
     ) -> Result<Self> {
         extend(&mut self.openapi)?;
         Ok(self)
+    }
+
+    /// Select the published error codes for data-envelope routes.
+    pub fn with_data_error_code(mut self, code: fn(&GatewayError) -> &str) -> Self {
+        self.data_error_code = code;
+        self
     }
 
     pub fn router(self) -> Router {
@@ -169,7 +177,7 @@ where
     {
         let result = gateway.forward(binding, params, request).await;
         if binding.options.response() == ResponseMode::DataJson {
-            return private_data_response(result);
+            return private_data_response(result, gateway.data_error_code);
         }
         result
     } else if let Some(proxy) = gateway.passthrough.iter().find(|proxy| proxy.matches(path)) {
@@ -180,20 +188,26 @@ where
                 && binding.template.bind(path, Audience::Service).is_some()
         });
         if methods.count() > 0 {
-            return private_data_response(Err(GatewayError::new(
-                StatusCode::METHOD_NOT_ALLOWED,
-                "METHOD_NOT_ALLOWED",
-                "method not allowed for route",
-            )));
+            return private_data_response(
+                Err(GatewayError::new(
+                    StatusCode::METHOD_NOT_ALLOWED,
+                    "METHOD_NOT_ALLOWED",
+                    "method not allowed for route",
+                )),
+                gateway.data_error_code,
+            );
         }
-        return private_data_response(Err(not_found()));
+        return private_data_response(Err(not_found()), gateway.data_error_code);
     } else {
         Err(not_found())
     };
     result.unwrap_or_else(IntoResponse::into_response)
 }
 
-fn private_data_response(result: Result<Response, GatewayError>) -> Response {
+fn private_data_response(
+    result: Result<Response, GatewayError>,
+    code: fn(&GatewayError) -> &str,
+) -> Response {
     use http::header;
     let mut response = match result {
         Ok(response) => response,
@@ -201,16 +215,24 @@ fn private_data_response(result: Result<Response, GatewayError>) -> Response {
             let retry_after = error.retry_after_secs;
             let mut response = (
                 error.status,
-                Json(serde_json::json!({"error": {"code": error.reason}})),
-            ).into_response();
+                Json(serde_json::json!({"error": {"code": code(&error)}})),
+            )
+                .into_response();
             if let Some(seconds) = retry_after {
-                response.headers_mut().insert(header::RETRY_AFTER, http::HeaderValue::from(seconds));
+                response
+                    .headers_mut()
+                    .insert(header::RETRY_AFTER, http::HeaderValue::from(seconds));
             }
             response
         }
     };
-    response.headers_mut().insert(header::CACHE_CONTROL, http::HeaderValue::from_static("no-store"));
-    response.headers_mut().insert(header::PRAGMA, http::HeaderValue::from_static("no-cache"));
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        http::HeaderValue::from_static("no-store"),
+    );
+    response
+        .headers_mut()
+        .insert(header::PRAGMA, http::HeaderValue::from_static("no-cache"));
     response
 }
 
