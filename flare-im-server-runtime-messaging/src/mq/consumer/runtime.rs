@@ -899,9 +899,9 @@ impl ConsumerRuntime {
                 Self::apply_failure_action(
                     failure_message.as_ref(),
                     ack_handle.as_ref(),
-                    &retry_publisher,
-                    &dead_letter_publisher,
-                    &retry_policy,
+                    retry_publisher,
+                    dead_letter_publisher,
+                    retry_policy,
                     action,
                     FailureContext::new("handler_nack", None::<String>, *retry_count),
                 )
@@ -913,9 +913,9 @@ impl ConsumerRuntime {
                 Self::apply_failure_action(
                     failure_message.as_ref(),
                     ack_handle.as_ref(),
-                    &retry_publisher,
-                    &dead_letter_publisher,
-                    &retry_policy,
+                    retry_publisher,
+                    dead_letter_publisher,
+                    retry_policy,
                     action,
                     FailureContext::new("handler_dead_letter", None::<String>, *retry_count),
                 )
