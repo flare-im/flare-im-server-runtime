@@ -370,15 +370,22 @@ fn valid_scrape_authority(headers: &http::HeaderMap, bound: SocketAddr) -> bool 
                 || (bound.ip().is_unspecified() && private_network_ip(address.ip())));
     }
 
-    // Prometheus sends this header when scraping a container by name. A browser
-    // cannot attach it cross-origin without a successful CORS preflight.
+    // Allow Prometheus to scrape an unqualified container name. A public DNS
+    // name remains ineligible even when an HTTP client supplies the scrape header.
     let timeout = headers
         .get("x-prometheus-scrape-timeout-seconds")
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<f64>().ok());
     timeout.is_some_and(|seconds| seconds.is_finite() && seconds > 0.0)
         && host.parse::<http::uri::Authority>().is_ok_and(|authority| {
-            !authority.as_str().contains('@') && authority.port_u16() == Some(bound.port())
+            let name = authority.host();
+            !authority.as_str().contains('@')
+                && authority.port_u16() == Some(bound.port())
+                && !name.is_empty()
+                && name.len() <= 63
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
         })
 }
 
@@ -481,8 +488,17 @@ mod tests {
             .headers_mut()
             .insert("x-prometheus-scrape-timeout-seconds", "10".parse().unwrap());
         assert_eq!(
-            router.oneshot(scrape).await.unwrap().status(),
+            router.clone().oneshot(scrape).await.unwrap().status(),
             StatusCode::OK
+        );
+
+        let mut external_host = request(Method::GET, "/metrics", "external.invalid:9901");
+        external_host
+            .headers_mut()
+            .insert("x-prometheus-scrape-timeout-seconds", "10".parse().unwrap());
+        assert_eq!(
+            router.oneshot(external_host).await.unwrap().status(),
+            StatusCode::FORBIDDEN
         );
     }
 
