@@ -743,6 +743,8 @@ async fn instance_from_health_entry(
             }
         }
     }
+    instance.namespace = instance.tags.get("namespace").cloned();
+    instance.version = instance.tags.get("version").cloned();
     apply_location_metadata(&mut instance, service);
 
     let instance_tags: Vec<String> = instance

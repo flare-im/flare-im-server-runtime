@@ -116,15 +116,18 @@ async fn test_etcd_register_and_discover() {
 #[tokio::test]
 #[ignore = "requires a running etcd at localhost:2379"]
 async fn test_etcd_namespace_filtering() {
-    let config = create_etcd_config();
+    let test_namespace = "namespace-filter-test";
+    let other_namespace = "namespace-filter-other";
+    let mut config = create_etcd_config();
+    config.namespace.as_mut().unwrap().default = Some(test_namespace.to_string());
 
     let backend = EtcdBackend::new(&config)
         .await
         .unwrap_or_else(|e| panic!("etcd not available at localhost:2379: {e}"));
 
     // 创建不同命名空间的实例
-    let instance1 = create_test_instance("instance-1", 8080).with_namespace("test");
-    let instance2 = create_test_instance("instance-2", 8081).with_namespace("production");
+    let instance1 = create_test_instance("instance-1", 8080).with_namespace(test_namespace);
+    let instance2 = create_test_instance("instance-2", 8081).with_namespace(other_namespace);
 
     backend
         .register(instance1.clone())
@@ -139,7 +142,7 @@ async fn test_etcd_namespace_filtering() {
 
     // 只查询 test 命名空间
     let instances = backend
-        .discover("test-service", Some("test"), None, None)
+        .discover("test-service", Some(test_namespace), None, None)
         .await
         .expect("Failed to discover services");
 
@@ -155,13 +158,13 @@ async fn test_etcd_namespace_filtering() {
         .await
         .expect("unregister test instance");
     let mut production = config;
-    production.namespace.as_mut().unwrap().default = Some("production".to_string());
+    production.namespace.as_mut().unwrap().default = Some(other_namespace.to_string());
     EtcdBackend::new(&production)
         .await
-        .expect("connect to production namespace")
+        .expect("connect to the other namespace")
         .unregister("instance-2")
         .await
-        .expect("unregister production instance");
+        .expect("unregister other namespace instance");
 }
 
 #[tokio::test]
