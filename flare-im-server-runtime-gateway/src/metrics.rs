@@ -1,8 +1,8 @@
-//! Loopback-only metrics with independent connection and request budgets.
+//! Private-network metrics with independent connection and request budgets.
 
 use std::future::Future;
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -38,34 +38,85 @@ mod transport_tests;
 
 impl ExporterConfig {
     pub fn from_listen(listen: Option<SocketAddr>) -> anyhow::Result<Option<Self>> {
-        let Some(address) = listen else {
-            return Ok(None);
-        };
+        listen.map(Self::new).transpose()
+    }
+
+    pub fn new(address: SocketAddr) -> anyhow::Result<Self> {
         anyhow::ensure!(
-            address.ip().is_loopback() && address.port() != 0,
-            "observability.metrics.listen must be a loopback address with a nonzero port"
+            address.port() != 0
+                && (address.ip().is_unspecified() || private_network_ip(address.ip())),
+            "observability.metrics.listen must be a private-network or wildcard address with a nonzero port"
         );
-        Ok(Some(Self { address }))
+        Ok(Self { address })
     }
 
     /// Bind errors are deliberately static: no fallback and no echo of user input.
     pub async fn bind(self) -> anyhow::Result<MetricsListener> {
+        let listener = self.bind_private().await?;
+        Ok(MetricsListener::with_deadline(
+            listener,
+            CONNECTION_DEADLINE,
+        ))
+    }
+
+    /// Bind the common transport admission for metrics servers with their own HTTP policy.
+    pub async fn bind_private(self) -> anyhow::Result<PrivateMetricsListener> {
         let socket = TcpListener::bind(self.address)
             .await
-            .map_err(|_| anyhow::anyhow!("metrics loopback bind failed"))?;
-        Ok(MetricsListener::new(socket, CONNECTION_DEADLINE))
+            .map_err(|_| anyhow::anyhow!("metrics private-network bind failed"))?;
+        Ok(PrivateMetricsListener(socket))
+    }
+}
+
+fn private_network_ip(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => ip.is_loopback() || ip.is_private(),
+        IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local(),
+    }
+}
+
+/// Drops connections from outside the private network before handing them to HTTP.
+pub struct PrivateMetricsListener(TcpListener);
+
+impl Listener for PrivateMetricsListener {
+    type Io = TcpStream;
+    type Addr = SocketAddr;
+
+    async fn accept(&mut self) -> (Self::Io, Self::Addr) {
+        loop {
+            match self.0.accept().await {
+                Ok((socket, peer)) if private_network_ip(peer.ip()) => return (socket, peer),
+                Ok((socket, _)) => {
+                    drop(socket);
+                    tokio::task::yield_now().await;
+                }
+                Err(_) => {
+                    tracing::warn!("metrics accept failed; retrying with bounded backoff");
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
+        }
+    }
+
+    fn local_addr(&self) -> io::Result<Self::Addr> {
+        self.0.local_addr()
     }
 }
 
 /// Transport budget belongs only to this metrics socket, never to business admission.
 pub struct MetricsListener {
-    socket: TcpListener,
+    socket: PrivateMetricsListener,
     connections: Arc<Semaphore>,
     deadline: Duration,
 }
 
 impl MetricsListener {
+    #[cfg(test)]
     fn new(socket: TcpListener, deadline: Duration) -> Self {
+        Self::with_deadline(PrivateMetricsListener(socket), deadline)
+    }
+
+    fn with_deadline(socket: PrivateMetricsListener, deadline: Duration) -> Self {
         Self {
             socket,
             connections: Arc::new(Semaphore::new(CONNECTION_LIMIT)),
@@ -84,33 +135,26 @@ impl Listener for MetricsListener {
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
         loop {
-            match self.socket.accept().await {
-                Ok((socket, peer)) => {
-                    let Ok(permit) = self.connections.clone().try_acquire_owned() else {
-                        // No wait queue or handler task for an excess connection.
-                        drop(socket);
-                        tokio::task::yield_now().await;
-                        continue;
-                    };
-                    return (
-                        MetricsIo {
-                            socket,
-                            deadline: Box::pin(tokio::time::sleep(self.deadline)),
-                            _permit: permit,
-                            prefix: [0; 4],
-                            prefix_len: 0,
-                            prefix_drained: 0,
-                            prefix_checked: false,
-                            prefix_rejected: false,
-                        },
-                        peer,
-                    );
-                }
-                Err(_) => {
-                    tracing::warn!("metrics accept failed; retrying with bounded backoff");
-                    tokio::time::sleep(Duration::from_secs(1)).await;
-                }
-            }
+            let (socket, peer) = self.socket.accept().await;
+            let Ok(permit) = self.connections.clone().try_acquire_owned() else {
+                // No wait queue or handler task for an excess connection.
+                drop(socket);
+                tokio::task::yield_now().await;
+                continue;
+            };
+            return (
+                MetricsIo {
+                    socket,
+                    deadline: Box::pin(tokio::time::sleep(self.deadline)),
+                    _permit: permit,
+                    prefix: [0; 4],
+                    prefix_len: 0,
+                    prefix_drained: 0,
+                    prefix_checked: false,
+                    prefix_rejected: false,
+                },
+                peer,
+            );
         }
     }
 
@@ -290,17 +334,11 @@ async fn scrape(State(state): State<Arc<ExporterState>>, request: Request) -> Re
             "metrics protocol upgrade unavailable\n",
         );
     }
-    // Reject browser origins and DNS-rebinding Host names; proxy headers never count.
-    if request.headers().contains_key(header::ORIGIN)
-        || request.headers().get_all(header::HOST).iter().count() != 1
-        || request
-            .headers()
-            .get(header::HOST)
-            .and_then(|h| h.to_str().ok())
-            .and_then(|h| h.parse::<SocketAddr>().ok())
-            != Some(state.bound)
-    {
-        return plain(StatusCode::FORBIDDEN, "local metrics authority required\n");
+    if !valid_scrape_authority(request.headers(), state.bound) {
+        return plain(
+            StatusCode::FORBIDDEN,
+            "private-network metrics authority required\n",
+        );
     }
     let Some(body) = (state.render)().filter(|body| body.len() <= MAX_RESPONSE_BYTES) else {
         return plain(StatusCode::SERVICE_UNAVAILABLE, "metrics unavailable\n");
@@ -314,6 +352,34 @@ async fn scrape(State(state): State<Arc<ExporterState>>, request: Request) -> Re
         body,
     )
         .into_response()
+}
+
+fn valid_scrape_authority(headers: &http::HeaderMap, bound: SocketAddr) -> bool {
+    if headers.contains_key(header::ORIGIN) || headers.get_all(header::HOST).iter().count() != 1 {
+        return false;
+    }
+    let Some(host) = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    if let Ok(address) = host.parse::<SocketAddr>() {
+        return address.port() == bound.port()
+            && (address.ip().to_canonical() == bound.ip().to_canonical()
+                || (bound.ip().is_unspecified() && private_network_ip(address.ip())));
+    }
+
+    // Prometheus sends this header when scraping a container by name. A browser
+    // cannot attach it cross-origin without a successful CORS preflight.
+    let timeout = headers
+        .get("x-prometheus-scrape-timeout-seconds")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<f64>().ok());
+    timeout.is_some_and(|seconds| seconds.is_finite() && seconds > 0.0)
+        && host.parse::<http::uri::Authority>().is_ok_and(|authority| {
+            !authority.as_str().contains('@') && authority.port_u16() == Some(bound.port())
+        })
 }
 
 #[cfg(test)]
@@ -333,29 +399,91 @@ mod tests {
     }
 
     #[test]
-    fn met01_disabled_and_met02_loopback_only() {
+    fn metrics_accepts_only_private_network_or_wildcard_listeners() {
         assert!(ExporterConfig::from_listen(None).unwrap().is_none());
         for raw in [
-            "0.0.0.0:9901",
-            "192.168.1.1:9901",
-            "[::]:9901",
+            "8.8.8.8:9901",
+            "[2001:4860::1]:9901",
+            "[fe80::1]:9901",
             "127.0.0.1:0",
+            "0.0.0.0:0",
         ] {
             let error = ExporterConfig::from_listen(Some(raw.parse().unwrap()))
                 .unwrap_err()
                 .to_string();
             assert_eq!(
                 error,
-                "observability.metrics.listen must be a loopback address with a nonzero port"
+                "observability.metrics.listen must be a private-network or wildcard address with a nonzero port"
             );
         }
-        for raw in ["127.0.0.1:9901", "127.99.1.2:9901", "[::1]:9901"] {
+        for raw in [
+            "127.0.0.1:9901",
+            "127.99.1.2:9901",
+            "[::1]:9901",
+            "10.1.2.3:9901",
+            "172.16.1.2:9901",
+            "192.168.1.1:9901",
+            "[fc00::2]:9901",
+            "[fd00::2]:9901",
+            "0.0.0.0:9901",
+            "[::]:9901",
+        ] {
             assert!(
                 ExporterConfig::from_listen(Some(raw.parse().unwrap()))
                     .unwrap()
                     .is_some()
             );
         }
+    }
+
+    #[test]
+    fn private_network_peer_policy_rejects_public_and_special_addresses() {
+        for accepted in [
+            "127.0.0.1",
+            "::1",
+            "10.0.0.1",
+            "172.16.0.1",
+            "172.31.255.254",
+            "192.168.5.1",
+            "fc00::1",
+            "fd12::1",
+            "::ffff:192.168.5.1",
+        ] {
+            assert!(private_network_ip(accepted.parse().unwrap()), "{accepted}");
+        }
+        for rejected in [
+            "8.8.8.8",
+            "172.15.255.255",
+            "172.32.0.1",
+            "100.64.0.1",
+            "169.254.0.1",
+            "0.0.0.0",
+            "::",
+            "2001:4860::1",
+            "fe80::1",
+            "::ffff:8.8.8.8",
+        ] {
+            assert!(!private_network_ip(rejected.parse().unwrap()), "{rejected}");
+        }
+    }
+
+    #[tokio::test]
+    async fn wildcard_listener_accepts_private_ip_and_prometheus_dns_authorities() {
+        let router = metrics_router("0.0.0.0:9901".parse().unwrap(), || Some(String::new()));
+        let ip_request = request(Method::GET, "/metrics", "192.168.1.1:9901");
+        assert_eq!(
+            router.clone().oneshot(ip_request).await.unwrap().status(),
+            StatusCode::OK
+        );
+
+        let mut scrape = request(Method::GET, "/metrics", "flare-service:9901");
+        scrape
+            .headers_mut()
+            .insert("x-prometheus-scrape-timeout-seconds", "10".parse().unwrap());
+        assert_eq!(
+            router.oneshot(scrape).await.unwrap().status(),
+            StatusCode::OK
+        );
     }
 
     #[tokio::test]
@@ -365,7 +493,7 @@ mod tests {
             address: socket.local_addr().unwrap(),
         };
         let error = config.bind().await.err().unwrap().to_string();
-        assert_eq!(error, "metrics loopback bind failed");
+        assert_eq!(error, "metrics private-network bind failed");
     }
 
     #[tokio::test]
