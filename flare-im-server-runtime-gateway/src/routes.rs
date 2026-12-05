@@ -22,6 +22,7 @@ use regex::Regex;
 use sha2::{Digest, Sha256};
 
 pub(crate) const HEALTH: &str = "/health";
+pub(crate) const READINESS: &str = "/readyz";
 pub(crate) const OPENAPI: &str = "/api-doc/openapi.json";
 pub(crate) const METRICS: &str = "/metrics";
 
@@ -328,7 +329,7 @@ fn build_binding(rpc: MethodDescriptor, options: Route, rule: &HttpRule) -> Resu
         "unsupported HTTP method"
     );
     ensure!(
-        !matches!(path.as_str(), HEALTH | OPENAPI | METRICS),
+        !matches!(path.as_str(), HEALTH | READINESS | OPENAPI | METRICS),
         "fixed toolkit endpoint"
     );
     ensure!(

@@ -26,7 +26,7 @@ use crate::{
     context::{STAFF_REAUTH_HEADER, sign_rpc},
     errors::GatewayError,
     routes::passthrough::Passthrough,
-    routes::{Binding, HEALTH, METRICS, OPENAPI, Routes, string_at},
+    routes::{Binding, HEALTH, METRICS, OPENAPI, READINESS, Routes, string_at},
     transcode,
 };
 
@@ -161,7 +161,7 @@ where
     T::Future: Send,
 {
     let path = request.uri().path();
-    let result = if path == METRICS || path == OPENAPI || path == HEALTH {
+    let result = if matches!(path, METRICS | OPENAPI | HEALTH | READINESS) {
         Err(not_found())
     } else if let Some((binding, params)) =
         gateway
