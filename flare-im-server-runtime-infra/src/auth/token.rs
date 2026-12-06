@@ -17,8 +17,8 @@ use uuid::Uuid;
 
 use super::key_set::{KeySet, LEGACY_KID, valid_kid};
 use super::store::TokenStore;
-pub mod application;
 
+pub mod application;
 mod context_wire;
 
 type HmacSha256 = Hmac<Sha256>;
@@ -292,10 +292,10 @@ pub struct SignedContextIdentity {
     pub perm_version: Option<u64>,
     /// Trace id of the originating request, for log correlation only; never identity.
     pub trace_id: Option<String>,
-    /// Device bound to the original user's verified credential.
-    pub device_id: Option<String>,
     /// Authenticated User login session; never taken from untrusted metadata.
     pub session_id: Option<String>,
+    /// Device bound to the original user's verified credential.
+    pub device_id: Option<String>,
     /// Staff only: the reason the staff member stated for this request (`x-audit-reason`, decoded),
     /// a [`stated_reason`](super::stated_reason::stated_reason) as it trims it: at most 512 bytes,
     /// visible, without control, format or separator characters. Receivers that audit the
@@ -322,9 +322,9 @@ impl SignedContextIdentity {
             permission: None,
             additional_staff_permissions: Vec::new(),
             perm_version: None,
-            device_id: None,
             trace_id: None,
             session_id: None,
+            device_id: None,
             reason: None,
         }
     }
@@ -491,9 +491,9 @@ pub struct SignedContextClaims {
     pub trace_id: Option<String>,
     /// Authenticated User login session; never taken from untrusted metadata.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub device_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
     /// Staff only: the stated reason ([`SignedContextIdentity::reason`]); absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -517,9 +517,9 @@ impl SignedContextClaims {
             permission: self.permission.clone(),
             additional_staff_permissions: self.additional_staff_permissions.clone(),
             perm_version: self.perm_version,
-            device_id: self.device_id.clone(),
             trace_id: self.trace_id.clone(),
             session_id: self.session_id.clone(),
+            device_id: self.device_id.clone(),
             reason: self.reason.clone(),
         }
         .validate()?;
