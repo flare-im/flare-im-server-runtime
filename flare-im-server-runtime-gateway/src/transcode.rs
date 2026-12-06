@@ -38,7 +38,7 @@ use crate::{
     routes::{Binding, field_at},
 };
 
-pub(crate) fn decode_request(
+pub fn decode_request(
     binding: &Binding,
     params: &[(String, String)],
     query: Option<&str>,
@@ -212,7 +212,7 @@ fn stringify_field(field: &FieldDescriptor, value: &mut Value) {
     }
 }
 
-pub(crate) async fn call<T>(
+pub async fn call<T>(
     binding: &Binding,
     upstream: T,
     message: DynamicMessage,
@@ -267,11 +267,11 @@ fn unary_response(
     let mut response = match binding.options.response() {
         Mode::Json => Json(json_data(binding, data)?).into_response(),
         Mode::ApiJson => Json(ApiResponse::success(json_data(binding, data)?)).into_response(),
+        Mode::DataJson => Json(json!({"data": json_data(binding, data)?})).into_response(),
         Mode::HttpBody => {
             let body = HttpBody::decode(data).map_err(|_| invalid_response())?;
             binary_response(&body.content_type, Body::from(body.data))?
         }
-        Mode::DataJson => Json(json!({"data": json_data(binding, data)?})).into_response(),
         Mode::HttpRedirect => {
             redirect_response(HttpRedirect::decode(data).map_err(|_| invalid_response())?)?
         }
