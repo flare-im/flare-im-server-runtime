@@ -5,12 +5,14 @@ use std::{
 
 use anyhow::{Result, ensure};
 use async_trait::async_trait;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use flare_grpc_proto::flare::gateway::v1::{
     Route,
     route::{Audience, Scope},
 };
 use flare_im_server_runtime_infra::auth::{
-    KeySet, SignedActorType, SignedContextIdentity, SignedContextVerifier,
+    KeySet, SignedActorType, SignedContextIdentity, SignedContextVerifier, TokenClaims,
+    TokenService,
     api_key::{ApiKeyPepper, ApiKeyToken},
     api_key_policy::{ApiKeyGrant, ApiKeyPolicyError},
     token::public_key_fingerprint,
@@ -76,6 +78,78 @@ pub trait AuthProvider: Send + Sync {
     ) -> Result<HeaderMap, GatewayError> {
         Ok(HeaderMap::new())
     }
+}
+
+pub struct UserApplication {
+    /// Construct with a trusted application public key and issuer.
+    verifier: TokenService,
+    pub revoked_tokens: HashSet<String>,
+    /// Access tokens issued at or before the cutoff (seconds since epoch) are revoked.
+    pub user_cutoffs: HashMap<String, usize>,
+}
+
+impl UserApplication {
+    pub fn from_public_key(public_key: &str, issuer: &str) -> Result<Self> {
+        ensure!(!issuer.is_empty(), "application token issuer is required");
+        Ok(Self {
+            verifier: TokenService::from_ed25519_public_key(public_key, issuer)?,
+            revoked_tokens: HashSet::new(),
+            user_cutoffs: HashMap::new(),
+        })
+    }
+}
+
+pub struct UserJwtProvider {
+    pub material: Snapshot<HashMap<String, UserApplication>>,
+}
+
+#[async_trait]
+impl AuthProvider for UserJwtProvider {
+    async fn authenticate(
+        &self,
+        request: AuthRequest<'_>,
+    ) -> Result<SignedContextIdentity, GatewayError> {
+        require_audience(&request, Audience::User)?;
+        let material = self.material.require_fresh()?;
+        let token = bearer(request.headers, 8192)?;
+        // The unverified claim selects material only. The verified token must
+        // bind the same application before any principal can be constructed.
+        let app = unverified_application(token)?;
+        let local = material.value.get(&app).ok_or_else(unauthenticated)?;
+        let claims = local
+            .verifier
+            .validate_access_token(token)
+            .map_err(|_| unauthenticated())?;
+        if claims.app_id.as_deref() != Some(&app)
+            || claims.sub.is_empty()
+            || local.revoked_tokens.contains(&claims.jti)
+            || local
+                .user_cutoffs
+                .get(&claims.sub)
+                .is_some_and(|cutoff| claims.iat <= *cutoff)
+        {
+            return Err(unauthenticated());
+        }
+        check_app(request.app, &app)?;
+        let identity =
+            SignedContextIdentity::new(SignedActorType::User, claims.sub, app, request.request_id);
+        Ok(match claims.device_id {
+            Some(device_id) => identity.with_device_id(device_id),
+            None => identity,
+        })
+    }
+}
+
+fn unverified_application(token: &str) -> Result<String, GatewayError> {
+    let payload = token.split('.').nth(1).ok_or_else(unauthenticated)?;
+    let bytes = URL_SAFE_NO_PAD
+        .decode(payload)
+        .map_err(|_| unauthenticated())?;
+    let claims: TokenClaims = serde_json::from_slice(&bytes).map_err(|_| unauthenticated())?;
+    claims
+        .app_id
+        .filter(|app| !app.is_empty() && app != "*")
+        .ok_or_else(unauthenticated)
 }
 
 pub struct ApiKeyProvider {
@@ -264,6 +338,13 @@ impl AuthProvider for SignedStaffProvider {
 fn require_audience(request: &AuthRequest<'_>, audience: Audience) -> Result<(), GatewayError> {
     if request.options.audience() != audience {
         return Err(forbidden("AUTH_AUDIENCE_MISMATCH"));
+    }
+    Ok(())
+}
+
+fn check_app(target: Option<&str>, app: &str) -> Result<(), GatewayError> {
+    if target.is_some_and(|target| target != app) {
+        return Err(forbidden("APP_SCOPE_DENIED"));
     }
     Ok(())
 }
