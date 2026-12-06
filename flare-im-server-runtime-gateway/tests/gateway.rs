@@ -71,7 +71,7 @@ fn descriptors() -> &'static [u8] {
         let status = Command::new("protoc")
             .args([
                 "-Itests",
-                "-I../../flare-im-protocol-grpc/proto",
+                "-I../../flare-im-core-protocol-grpc/proto",
                 "--include_imports",
             ])
             .arg(format!("--descriptor_set_out={}", output.display()))

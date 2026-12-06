@@ -4,13 +4,13 @@
 
 > ## ⚠ 请与同级仓库一起 clone
 
-本 crate 通过**路径依赖**引用 `../flare-im-protocol`。单独 clone 这一个仓是编译不过的——
+本 crate 通过**路径依赖**引用 `../flare-im-core-protocol`。单独 clone 这一个仓是编译不过的——
 `cargo metadata` 在读到你的代码之前就会失败，而报错指向一个内部工作区成员，
 完全看不出真正的原因。
 
 ```bash
 mkdir flare && cd flare
-git clone https://github.com/flare-im/flare-im-protocol.git
+git clone https://github.com/flare-im/flare-im-core-protocol.git
 git clone https://github.com/flare-im/flare-im-server-runtime.git
 cd flare-im-server-runtime && cargo check
 ```

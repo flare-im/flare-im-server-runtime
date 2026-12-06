@@ -4,14 +4,14 @@ English · [Simplified Chinese](README.zh-CN.md)
 
 > ## ⚠ Clone this next to its sibling repos
 
-This crate depends on `flare-proto` by **path**, at `../flare-im-protocol`. Cloning this
+This crate depends on `flare-proto` by **path**, at `../flare-im-core-protocol`. Cloning this
 repository on its own does not build — `cargo metadata` fails before it reaches your
 code, with an error naming an internal workspace member that tells you nothing about
 the real cause.
 
 ```bash
 mkdir flare && cd flare
-git clone https://github.com/flare-im/flare-im-protocol.git
+git clone https://github.com/flare-im/flare-im-core-protocol.git
 git clone https://github.com/flare-im/flare-im-server-runtime.git
 cd flare-im-server-runtime && cargo check
 ```

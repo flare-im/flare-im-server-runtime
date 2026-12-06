@@ -99,7 +99,7 @@ flare-im-server-runtime-lifecycle = { version = "1.1.1", path = "flare-im-server
 flare-im-server-runtime-config = { version = "1.1.1", path = "flare-im-server-runtime-config" }
 
 # ===== Proto =====
-flare-proto = { version = "2.2.0", path = "../flare-im-protocol-grpc/crates/flare-proto" }
+flare-proto = { version = "2.2.0", path = "../flare-im-core-protocol-grpc/crates/flare-proto" }
 
 [package]
 name = "flare-im-server-runtime"
