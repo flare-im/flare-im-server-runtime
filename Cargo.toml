@@ -71,16 +71,20 @@ reqwest = { version = "0.12", features = ["json"] }
 
 # ===== 存储 =====
 redis = { version = "0.32", features = ["tokio-comp", "connection-manager"] }
-sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "chrono"] }
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "chrono"] }
 
 # ===== 认证 =====
 jsonwebtoken = { version = "10", default-features = false, features = ["hmac", "sha2"] }
 hmac = "0.12"
 sha2 = "0.10"
-ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }
+ed25519-dalek = { version = "3.0.0", features = ["pkcs8", "pem"] }
 
 # ===== 消息队列 =====
-async-nats = { version = "0.50" }
+# The runtime connects with a token or user/password and does not use NKey or JWT credentials.
+async-nats = { version = "0.53", default-features = false, features = [
+    "server_2_10", "server_2_11", "server_2_12", "server_2_14", "service",
+    "ring", "jetstream", "crypto", "object-store", "kv", "websockets", "nuid",
+] }
 rdkafka = { version = "0.36", features = ["cmake-build"] }
 
 # ===== 指标 =====

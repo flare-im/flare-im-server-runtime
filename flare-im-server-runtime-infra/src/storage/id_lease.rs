@@ -151,7 +151,8 @@ pub async fn acquire_id_lease(
     );
     let (slot, first, until): (i16, i64, i64) = tokio::time::timeout(
         Duration::from_secs(3),
-        sqlx::query_as(&sql)
+        // Only the identifier validated by table_name is interpolated.
+        sqlx::query_as(sqlx::AssertSqlSafe(sql))
             .bind(first_slot as i16)
             .bind(last_slot as i16)
             .bind(owner.to_string())
@@ -222,7 +223,8 @@ async fn renew_inner(
     );
     let until: i64 = tokio::time::timeout(
         Duration::from_secs(3),
-        sqlx::query_scalar(&sql)
+        // The caller passes the identifier validated by table_name.
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
             .bind(state.slot as i16)
             .bind(owner.to_string())
             .bind(RESERVATION_MS)

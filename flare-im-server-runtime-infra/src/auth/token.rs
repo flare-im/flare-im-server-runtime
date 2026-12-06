@@ -5,7 +5,7 @@ use anyhow::{Result, anyhow};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use chrono::{DateTime, Utc};
 use ed25519_dalek::pkcs8::{DecodePrivateKey, DecodePublicKey};
-use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
+use ed25519_dalek::{Signature, Signer as _, SigningKey, VerifyingKey};
 use hmac::{Hmac, Mac};
 use jsonwebtoken::crypto::{CryptoProvider, JwkUtils, JwtSigner, JwtVerifier};
 use jsonwebtoken::errors::{ErrorKind, Result as JwtResult, new_error};
@@ -101,7 +101,10 @@ struct Ed25519Signer(SigningKey);
 
 impl Signer<Vec<u8>> for Ed25519Signer {
     fn try_sign(&self, msg: &[u8]) -> std::result::Result<Vec<u8>, jsonwebtoken::signature::Error> {
-        Ok(self.0.sign(msg).to_bytes().to_vec())
+        self.0
+            .try_sign(msg)
+            .map(|signature| signature.to_bytes().to_vec())
+            .map_err(|_| jsonwebtoken::signature::Error::new())
     }
 }
 
@@ -119,8 +122,9 @@ impl Verifier<Vec<u8>> for Ed25519Verifier {
         msg: &[u8],
         signature: &Vec<u8>,
     ) -> std::result::Result<(), jsonwebtoken::signature::Error> {
-        self.0
-            .verify_strict(msg, &Signature::from_slice(signature)?)
+        Signature::from_slice(signature)
+            .and_then(|signature| self.0.verify_strict(msg, &signature))
+            .map_err(|_| jsonwebtoken::signature::Error::new())
     }
 }
 

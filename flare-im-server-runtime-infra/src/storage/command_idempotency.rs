@@ -142,17 +142,14 @@ fn valid_key(key: &CommandKey<'_>) -> bool {
         key.operation,
         key.request_key,
     ];
-    if key_fields.iter().any(|field| {
-        field.is_empty()
-            || field.len() > 256
-            || field.trim() != *field
-            || field.chars().any(char::is_control)
-    }) || key.app_id == "*"
-        || key.request_key.len() > 128
-    {
-        return false;
-    }
-    true
+    key.app_id != "*"
+        && key.request_key.len() <= 128
+        && key_fields.iter().all(|field| {
+            !field.is_empty()
+                && field.len() <= 256
+                && field.trim() == *field
+                && !field.chars().any(char::is_control)
+        })
 }
 
 fn bind_key<'a>(
