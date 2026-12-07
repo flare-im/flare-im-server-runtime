@@ -25,13 +25,13 @@ http = ["dep:axum", "dep:tower-http"]
 discovery = ["dep:etcd-client", "dep:reqwest", "dep:tonic"]
 
 # Proto 支持（HTTP 响应 ErrorDetail 桥接）
-proto = ["dep:flare-proto"]
+proto = ["dep:flare-im-core-protocol-grpc-types"]
 
 [dependencies]
 # ===== 内部依赖 =====
 flare-im-server-runtime-base = { workspace = true }
 flare-im-server-runtime-config = { workspace = true }
-flare-proto = { workspace = true, optional = true }
+flare-im-core-protocol-grpc-types = { workspace = true, optional = true }
 flare-im-server-runtime-infra = { workspace = true }
 flare-im-server-runtime-lifecycle = { workspace = true }
 

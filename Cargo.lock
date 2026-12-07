@@ -670,10 +670,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d674e81391d1e1ab681a28d99df07927c6d4aa5b027d7da16ba32d1d21ecd99"
 
 [[package]]
-name = "flare-grpc-proto"
-version = "2.4.0"
+name = "flare-im-core-protocol-grpc"
+version = "1.0.0"
 dependencies = [
- "flare-proto",
+ "flare-im-core-protocol-grpc-types",
  "prost",
  "prost-types",
  "serde",
@@ -683,8 +683,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "flare-im-core-protocol-grpc-types"
+version = "1.0.0"
+dependencies = [
+ "prost",
+ "prost-build",
+ "prost-types",
+ "protoc-bin-vendored",
+]
+
+[[package]]
 name = "flare-im-server-runtime"
-version = "1.1.1"
+version = "1.0.0"
 dependencies = [
  "flare-im-server-runtime-base",
  "flare-im-server-runtime-config",
@@ -699,12 +709,12 @@ dependencies = [
 
 [[package]]
 name = "flare-im-server-runtime-base"
-version = "1.1.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bytes",
  "chrono",
- "flare-proto",
+ "flare-im-core-protocol-grpc-types",
  "prost",
  "redis",
  "serde",
@@ -722,7 +732,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-server-runtime-config"
-version = "1.1.1"
+version = "1.0.0"
 dependencies = [
  "figment",
  "serde",
@@ -732,7 +742,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-server-runtime-gateway"
-version = "1.1.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -740,7 +750,7 @@ dependencies = [
  "base64",
  "bytes",
  "ed25519-dalek",
- "flare-grpc-proto",
+ "flare-im-core-protocol-grpc",
  "flare-im-server-runtime-base",
  "flare-im-server-runtime-infra",
  "flare-im-server-runtime-transport",
@@ -770,7 +780,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-server-runtime-infra"
-version = "1.1.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -810,7 +820,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-server-runtime-lifecycle"
-version = "1.1.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -829,16 +839,16 @@ dependencies = [
 
 [[package]]
 name = "flare-im-server-runtime-messaging"
-version = "1.1.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-broadcast",
  "async-nats",
  "async-trait",
  "chrono",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-server-runtime-base",
  "flare-im-server-runtime-lifecycle",
- "flare-proto",
  "futures",
  "futures-util",
  "prometheus",
@@ -858,7 +868,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-server-runtime-transport"
-version = "1.1.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -867,11 +877,11 @@ dependencies = [
  "chrono",
  "ed25519-dalek",
  "etcd-client",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-server-runtime-base",
  "flare-im-server-runtime-config",
  "flare-im-server-runtime-infra",
  "flare-im-server-runtime-lifecycle",
- "flare-proto",
  "futures",
  "http",
  "prost",
@@ -887,16 +897,6 @@ dependencies = [
  "tower-http",
  "tracing",
  "uuid",
-]
-
-[[package]]
-name = "flare-proto"
-version = "2.2.0"
-dependencies = [
- "prost",
- "prost-build",
- "prost-types",
- "protoc-bin-vendored",
 ]
 
 [[package]]

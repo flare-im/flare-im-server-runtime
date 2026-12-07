@@ -22,7 +22,7 @@ use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
-use flare_grpc_proto::{
+use flare_im_core_protocol_grpc::{
     flare::gateway::v1::{GatewayUpstream, HttpRedirect, route::Audience},
     google::api::HttpBody,
 };
@@ -904,7 +904,7 @@ async fn permission_template_matches_the_http_path_and_is_rechecked_in_the_rpc()
 
 #[tokio::test]
 async fn all_inspection_routes_require_a_staff_grant_and_configuration_is_redacted() {
-    let descriptor = flare_grpc_proto::FILE_DESCRIPTOR_SET;
+    let descriptor = flare_im_core_protocol_grpc::FILE_DESCRIPTOR_SET;
     let routes = Routes::load(descriptor, descriptor_digest(descriptor))
         .unwrap()
         .for_services(&[INSPECT_SERVICE]);

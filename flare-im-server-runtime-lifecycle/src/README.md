@@ -56,7 +56,7 @@ pub struct ServiceRuntime {
 
 ```rust
 use flare_im_server_runtime::runtime::ServiceRuntime;
-use flare_proto::session::session_service_server::SessionServiceServer;
+use flare_im_core_protocol_grpc_types::session::session_service_server::SessionServiceServer;
 use std::net::SocketAddr;
 
 #[tokio::main]
@@ -83,7 +83,7 @@ async fn main() -> anyhow::Result<()> {
 
 ```rust
 use flare_im_server_runtime::runtime::ServiceRuntime;
-use flare_proto::session::session_service_server::SessionServiceServer;
+use flare_im_core_protocol_grpc_types::session::session_service_server::SessionServiceServer;
 use std::net::SocketAddr;
 
 #[tokio::main]
@@ -392,7 +392,7 @@ pub async fn run(&self) -> Result<()> {
 ```rust
 pub async fn run(&self) -> Result<()> {
     use flare_im_server_runtime::runtime::ServiceRuntime;
-    use flare_proto::session::session_service_server::SessionServiceServer;
+    use flare_im_core_protocol_grpc_types::session::session_service_server::SessionServiceServer;
 
     ServiceRuntime::new("session", self.address)
         .add_grpc_task("grpc-server", self.address, move |builder| {

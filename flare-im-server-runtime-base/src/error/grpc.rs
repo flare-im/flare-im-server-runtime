@@ -4,7 +4,7 @@
 //! - 成功：返回正常响应或 `google.protobuf.Empty`
 //! - 失败：返回 `tonic::Status`；`grpc-status-details-bin` 是标准的 `google.rpc.Status`：`code`
 //!   等于 `grpc-status`，`message` 同 `grpc-message`，结构化错误
-//!   `flare_proto::common::ErrorDetail` 作为 `details` 里的一个 `Any`（[`ERROR_DETAIL_TYPE_URL`]）。
+//!   `flare_im_core_protocol_grpc_types::common::ErrorDetail` 作为 `details` 里的一个 `Any`（[`ERROR_DETAIL_TYPE_URL`]）。
 //!   grpc-go（grpcurl）、grpc-java 等客户端按规范校验这两处的 code 一致，不一致时只给 Internal。
 //! - `reason` 字段作为 i18n key；`message` 作为 fallback
 
@@ -13,7 +13,7 @@ use tonic::{Code, Status};
 
 /// 结构化错误载荷：仅在启用 `proto` feature 时支持解析/构建 details。
 #[cfg(feature = "proto")]
-pub type ProtoErrorDetail = flare_proto::common::ErrorDetail;
+pub type ProtoErrorDetail = flare_im_core_protocol_grpc_types::common::ErrorDetail;
 
 /// `ErrorDetail` 在 `google.rpc.Status.details` 里的 `Any.type_url`。
 #[cfg(feature = "proto")]
@@ -225,7 +225,7 @@ macro_rules! grpc_err {
     ($code:expr, $biz_code:expr, $reason:expr, $message:expr, $track:expr) => {{
         #[cfg(feature = "proto")]
         {
-            let detail = flare_proto::common::ErrorDetail {
+            let detail = flare_im_core_protocol_grpc_types::common::ErrorDetail {
                 code: $biz_code,
                 reason: $reason.to_string(),
                 message: $message.to_string(),

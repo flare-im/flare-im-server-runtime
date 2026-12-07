@@ -28,7 +28,7 @@
 //! - `discovery`: service discovery and service clients.
 //! - `nats` / `kafka`: MQ integrations.
 //! - `kv`, `auth`, `telemetry`: infrastructure adapters.
-//! - `proto`: optional bridge to `flare-proto` structured payloads.
+//! - `proto`: optional bridge to `flare-im-core-protocol-grpc-types` structured payloads.
 //! - `full`: all public capabilities.
 
 // Re-export all lower-level crates.

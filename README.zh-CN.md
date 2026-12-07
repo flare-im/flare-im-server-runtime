@@ -57,23 +57,23 @@ API 文档：[docs.rs/flare-im-server-runtime](https://docs.rs/flare-im-server-r
 
 ```toml
 [dependencies]
-flare-im-server-runtime = "1.0.1"
+flare-im-server-runtime = "1.0.0"
 ```
 
 按功能聚焦的示例：
 
 ```toml
 # HTTP + 鉴权 + 遥测
-flare-im-server-runtime = { version = "1.0.1", features = ["http", "auth", "telemetry"] }
+flare-im-server-runtime = { version = "1.0.0", features = ["http", "auth", "telemetry"] }
 
 # 带服务发现的 gRPC 服务
-flare-im-server-runtime = { version = "1.0.1", features = ["grpc", "discovery"] }
+flare-im-server-runtime = { version = "1.0.0", features = ["grpc", "discovery"] }
 
 # 事件与 MQ 集成
-flare-im-server-runtime = { version = "1.0.1", features = ["nats", "kafka"] }
+flare-im-server-runtime = { version = "1.0.0", features = ["nats", "kafka"] }
 
 # 全部功能
-flare-im-server-runtime = { version = "1.0.1", features = ["full"] }
+flare-im-server-runtime = { version = "1.0.0", features = ["full"] }
 ```
 
 该工作区还以相同版本发布了各个更底层的 crate：
@@ -101,7 +101,7 @@ flare-im-server-runtime = { version = "1.0.1", features = ["full"] }
 | `kv` | 基础设施 KV 抽象。 |
 | `auth` | Token 校验、principal 模型以及组合校验器。 |
 | `telemetry` | Tracing subscriber 以及 OpenTelemetry 辅助工具。 |
-| `proto` | 到 `flare-proto` 结构化载荷的可选桥接。 |
+| `proto` | 到 `flare-im-core-protocol-grpc-types` 结构化载荷的可选桥接。 |
 | `full` | 启用所有公开的 server-core 能力。 |
 
 ## 架构
@@ -188,7 +188,7 @@ passed。目前只有 etcd（`localhost:2379`）与 Consul（`localhost:8500`）
 | **五分钟跑起来** | [QUICKSTART](https://github.com/flare-im/flare-im-core-server/blob/main/docs/QUICKSTART.zh-CN.md) —— 起服务、手签 token、调通接口，**不需要自建用户体系** |
 | 接入自己的用户系统 | 实现 `TokenValidator`（`CoreJwtTokenValidator` 本地验签 / `HttpHookTokenValidator` 调你的接口） |
 | 加自己的业务规则 | `flare-im-core-hooks` 的 9 个扩展点：PreSend / PostSend / Delivery / Recall / MessageRead / MessageReaction / ConversationLifecycle / ConversationMember / GetConversationParticipants |
-| 做界面 | [`@flare-im/vue-ui`](https://www.npmjs.com/package/@flare-im/vue-ui) —— 107 个组件，四端一致的契约 |
+| 做界面 | [`@flare-im/design-vue`](https://www.npmjs.com/package/@flare-im/design-vue) —— 107 个组件，四端一致的契约 |
 | 报安全问题 | [SECURITY.md](.github/SECURITY.md)，**请勿开公开 issue** |
 
 ## 需要账号体系与业务能力时

@@ -12,7 +12,7 @@ use axum::{
     extract::{ConnectInfo, Request},
     response::{IntoResponse, Response},
 };
-use flare_grpc_proto::flare::gateway::v1::route::Audience;
+use flare_im_core_protocol_grpc::flare::gateway::v1::route::Audience;
 use flare_im_server_runtime_infra::auth::{
     SignedActorType, SignedContextIdentity, SignedContextSigner, circuit_breaker::Outcome,
 };

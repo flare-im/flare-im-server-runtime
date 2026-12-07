@@ -4,7 +4,7 @@ English · [Simplified Chinese](README.zh-CN.md)
 
 > ## ⚠ Clone this next to its sibling repos
 
-This crate depends on `flare-proto` by **path**, at `../flare-im-core-protocol`. Cloning this
+This crate depends on `flare-im-core-protocol-grpc-types` by **path**, at `../flare-im-core-protocol`. Cloning this
 repository on its own does not build — `cargo metadata` fails before it reaches your
 code, with an error naming an internal workspace member that tells you nothing about
 the real cause.
@@ -42,23 +42,23 @@ API documentation: [docs.rs/flare-im-server-runtime](https://docs.rs/flare-im-se
 
 ```toml
 [dependencies]
-flare-im-server-runtime = "1.0.1"
+flare-im-server-runtime = "1.0.0"
 ```
 
 Feature-focused examples:
 
 ```toml
 # HTTP + auth + telemetry
-flare-im-server-runtime = { version = "1.0.1", features = ["http", "auth", "telemetry"] }
+flare-im-server-runtime = { version = "1.0.0", features = ["http", "auth", "telemetry"] }
 
 # gRPC service with discovery
-flare-im-server-runtime = { version = "1.0.1", features = ["grpc", "discovery"] }
+flare-im-server-runtime = { version = "1.0.0", features = ["grpc", "discovery"] }
 
 # Eventing and MQ integrations
-flare-im-server-runtime = { version = "1.0.1", features = ["nats", "kafka"] }
+flare-im-server-runtime = { version = "1.0.0", features = ["nats", "kafka"] }
 
 # Everything
-flare-im-server-runtime = { version = "1.0.1", features = ["full"] }
+flare-im-server-runtime = { version = "1.0.0", features = ["full"] }
 ```
 
 The workspace also publishes the lower-level crates with the same version:
@@ -87,7 +87,7 @@ versions aligned.
 | `kv` | Infrastructure KV abstractions. |
 | `auth` | Token validation, principal model, and composite validators. |
 | `telemetry` | Tracing subscriber and OpenTelemetry helpers. |
-| `proto` | Optional bridge to `flare-proto` structured payloads. |
+| `proto` | Optional bridge to `flare-im-core-protocol-grpc-types` structured payloads. |
 | `full` | Enables all public server-core capabilities. |
 
 ## Architecture

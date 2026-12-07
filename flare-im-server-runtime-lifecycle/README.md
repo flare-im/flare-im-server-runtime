@@ -68,7 +68,7 @@ A **powerful, stable, and general-purpose** Rust runtime framework for high-perf
 
 ```toml
 [dependencies]
-flare-im-server-runtime-lifecycle = { version = "0.2", path = "path/to/flare-im-server-runtime-lifecycle" }
+flare-im-server-runtime-lifecycle = { version = "1.0", path = "path/to/flare-im-server-runtime-lifecycle" }
 tokio = { version = "1", features = ["full"] }
 anyhow = "1"
 ```

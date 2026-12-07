@@ -15,7 +15,7 @@ use ed25519_dalek::{
     SigningKey,
     pkcs8::{EncodePrivateKey, EncodePublicKey},
 };
-use flare_grpc_proto::{FILE_DESCRIPTOR_SET, flare::gateway::v1::route::Audience};
+use flare_im_core_protocol_grpc::{FILE_DESCRIPTOR_SET, flare::gateway::v1::route::Audience};
 use flare_im_server_runtime_gateway::{
     Gateway,
     admission::{Budget, BudgetConfig},

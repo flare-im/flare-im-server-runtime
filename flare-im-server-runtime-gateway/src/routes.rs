@@ -8,7 +8,7 @@ pub use inspect::{INSPECT_SERVICE, InspectionConfig, inspection_channel};
 use std::{collections::HashSet, time::Duration};
 
 use anyhow::{Context, Result, bail, ensure};
-use flare_grpc_proto::{
+use flare_im_core_protocol_grpc::{
     flare::gateway::v1::{
         Route,
         route::{Audience, Auth, Kind, Requirement, Response, Scope},

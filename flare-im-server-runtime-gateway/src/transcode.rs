@@ -8,7 +8,7 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use bytes::{Buf, BufMut, Bytes};
-use flare_grpc_proto::{
+use flare_im_core_protocol_grpc::{
     flare::gateway::v1::{HttpRedirect, route::Response as Mode},
     google::api::HttpBody,
 };
@@ -605,7 +605,8 @@ mod tests {
     #[test]
     fn projected_collections_keep_their_shape_when_empty() {
         let pool =
-            prost_reflect::DescriptorPool::decode(flare_grpc_proto::FILE_DESCRIPTOR_SET).unwrap();
+            prost_reflect::DescriptorPool::decode(flare_im_core_protocol_grpc::FILE_DESCRIPTOR_SET)
+                .unwrap();
         let file = pool
             .get_message_by_name("google.protobuf.FileDescriptorProto")
             .unwrap();

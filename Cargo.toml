@@ -11,7 +11,7 @@ members = [
 resolver = "2"
 
 [workspace.package]
-version = "1.1.1"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.94.0"
 authors = ["Flare Team"]
@@ -91,15 +91,15 @@ rdkafka = { version = "0.36", features = ["cmake-build"] }
 prometheus = "0.14"
 
 # ===== 内部 crate =====
-flare-im-server-runtime-base = { version = "1.1.1", path = "flare-im-server-runtime-base", default-features = false }
-flare-im-server-runtime-transport = { version = "1.1.1", path = "flare-im-server-runtime-transport" }
-flare-im-server-runtime-infra = { version = "1.1.1", path = "flare-im-server-runtime-infra", default-features = false }
-flare-im-server-runtime-messaging = { version = "1.1.1", path = "flare-im-server-runtime-messaging" }
-flare-im-server-runtime-lifecycle = { version = "1.1.1", path = "flare-im-server-runtime-lifecycle" }
-flare-im-server-runtime-config = { version = "1.1.1", path = "flare-im-server-runtime-config" }
+flare-im-server-runtime-base = { version = "1.0.0", path = "flare-im-server-runtime-base", default-features = false }
+flare-im-server-runtime-transport = { version = "1.0.0", path = "flare-im-server-runtime-transport" }
+flare-im-server-runtime-infra = { version = "1.0.0", path = "flare-im-server-runtime-infra", default-features = false }
+flare-im-server-runtime-messaging = { version = "1.0.0", path = "flare-im-server-runtime-messaging" }
+flare-im-server-runtime-lifecycle = { version = "1.0.0", path = "flare-im-server-runtime-lifecycle" }
+flare-im-server-runtime-config = { version = "1.0.0", path = "flare-im-server-runtime-config" }
 
 # ===== Proto =====
-flare-proto = { version = "2.2.0", path = "../flare-im-core-protocol-grpc/crates/flare-proto" }
+flare-im-core-protocol-grpc-types = { version = "1.0.0", path = "../flare-im-core-protocol-grpc/crates/flare-proto" }
 
 [package]
 name = "flare-im-server-runtime"

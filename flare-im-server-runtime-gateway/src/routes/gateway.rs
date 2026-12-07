@@ -8,7 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use flare_grpc_proto::flare::gateway::v1::route::{
+use flare_im_core_protocol_grpc::flare::gateway::v1::route::{
     Audience, Auth, Kind, Response as ResponseMode, Scope,
 };
 use flare_im_server_runtime_infra::auth::{

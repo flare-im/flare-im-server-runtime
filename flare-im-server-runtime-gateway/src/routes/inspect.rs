@@ -1,6 +1,6 @@
 use std::{convert::Infallible, net::SocketAddr};
 
-use flare_grpc_proto::flare::gateway::v1::{
+use flare_im_core_protocol_grpc::flare::gateway::v1::{
     GatewayAuthCheck, GatewayAuthSummary, GatewayCapabilities, GatewayConfigSummary, GatewayHealth,
     GatewayListenerSummary, GatewayRoute, GatewayRoutes, GatewayUpstream, GatewayUpstreams,
     gateway_inspect_service_server::{GatewayInspectService, GatewayInspectServiceServer},

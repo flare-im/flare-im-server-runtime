@@ -4,7 +4,7 @@ use std::{
 };
 
 use anyhow::{Result, ensure};
-use flare_grpc_proto::flare::gateway::v1::Route;
+use flare_im_core_protocol_grpc::flare::gateway::v1::Route;
 use flare_im_server_runtime_infra::auth::{
     circuit_breaker::{CircuitBreaker, Ticket},
     stated_reason::stated_reason,
@@ -112,7 +112,7 @@ pub struct Evidence {
 
 impl Evidence {
     pub fn read(headers: &HeaderMap, policy: &Route) -> Result<Self, GatewayError> {
-        use flare_grpc_proto::flare::gateway::v1::route::Requirement;
+        use flare_im_core_protocol_grpc::flare::gateway::v1::route::Requirement;
         let idempotency_key = single_header(headers, "idempotency-key")?
             .map(|key| {
                 if key.is_empty()

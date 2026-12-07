@@ -15,8 +15,8 @@ all-features = true
 default = ["postgres", "redis"]
 postgres = ["dep:sqlx"]
 redis = ["dep:redis"]
-# Protobuf 错误桥接：FlareError ↔ flare_proto ErrorDetail，gRPC Status details 携带结构化错误
-proto = ["dep:flare-proto", "dep:bytes"]
+# Protobuf 错误桥接：FlareError ↔ flare_im_core_protocol_grpc_types ErrorDetail，gRPC Status details 携带结构化错误
+proto = ["dep:flare-im-core-protocol-grpc-types", "dep:bytes"]
 
 [dependencies]
 # 异步运行时
@@ -28,7 +28,7 @@ tonic = { workspace = true }
 prost = { workspace = true }
 
 # Proto 错误桥接（proto feature）
-flare-proto = { workspace = true, optional = true }
+flare-im-core-protocol-grpc-types = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }
 
 # 序列化

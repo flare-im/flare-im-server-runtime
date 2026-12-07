@@ -2,7 +2,7 @@ use axum::{
     Json,
     response::{IntoResponse, Response},
 };
-use flare_grpc_proto::google::rpc::{ErrorInfo, Status as RpcStatus};
+use flare_im_core_protocol_grpc::google::rpc::{ErrorInfo, Status as RpcStatus};
 use flare_im_server_runtime_transport::http::response::ApiResponse;
 use http::StatusCode;
 use prost::Message;

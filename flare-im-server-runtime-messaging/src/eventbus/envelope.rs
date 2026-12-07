@@ -79,7 +79,7 @@ impl EventEnvelope {
     #[inline]
     pub fn to_proto_bytes(&self) -> Result<Vec<u8>> {
         use prost::Message as _;
-        let msg = flare_proto::common::EventBusEnvelope {
+        let msg = flare_im_core_protocol_grpc_types::common::EventBusEnvelope {
             event_id: self.event_id.clone(),
             event_type: self.event_type.clone(),
             partition_key: self.partition_key.clone(),
@@ -98,7 +98,7 @@ impl EventEnvelope {
     #[inline]
     pub fn from_proto_bytes(bytes: &[u8]) -> Result<Self> {
         use prost::Message as _;
-        let msg = flare_proto::common::EventBusEnvelope::decode(bytes)
+        let msg = flare_im_core_protocol_grpc_types::common::EventBusEnvelope::decode(bytes)
             .map_err(|e| FlareError::deserialization_error(e.to_string()))?;
         Ok(Self {
             event_id: msg.event_id,

@@ -6,7 +6,7 @@ use std::{
 use anyhow::{Result, ensure};
 use async_trait::async_trait;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use flare_grpc_proto::flare::gateway::v1::{
+use flare_im_core_protocol_grpc::flare::gateway::v1::{
     Route,
     route::{Audience, Scope},
 };

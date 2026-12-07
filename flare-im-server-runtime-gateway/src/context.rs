@@ -7,7 +7,7 @@ use std::{
 };
 
 use axum::body::to_bytes;
-use flare_grpc_proto::flare::gateway::v1::{
+use flare_im_core_protocol_grpc::flare::gateway::v1::{
     Route,
     route::{Audience, Auth, Requirement, Scope},
 };

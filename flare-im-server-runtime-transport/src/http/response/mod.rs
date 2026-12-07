@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "proto")]
-use flare_proto::common::ErrorDetail as ProtoErrorDetail;
+use flare_im_core_protocol_grpc_types::common::ErrorDetail as ProtoErrorDetail;
 
 use flare_im_server_runtime_base::error::{ErrorCode, FlareError};
 

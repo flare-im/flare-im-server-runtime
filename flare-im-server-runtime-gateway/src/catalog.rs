@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use flare_grpc_proto::flare::gateway::v1::route::{
+use flare_im_core_protocol_grpc::flare::gateway::v1::route::{
     Audience, Auth, Kind as OperationKind, Requirement, Response, Scope,
 };
 use prost_reflect::{FieldDescriptor, Kind, MessageDescriptor};
