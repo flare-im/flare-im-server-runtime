@@ -1,4 +1,4 @@
-//! Flare 服务端进程的配置加载（规范 D21–D24，设计 `docs/design/server-config-loading.md`）。
+//! Flare 服务端进程的配置加载（规范 D21–D24，设计 `flare-im-engineering/designs/server-configuration.md`）。
 //!
 //! 一棵配置树，六个顶层段：`deployment`、`observability`、`registry`、`resources`（本 crate 定义）、
 //! `product`（产品 kit 定义）、`services.<svc>`（服务定义）。来源由低到高：代码默认值 → 约定变量
