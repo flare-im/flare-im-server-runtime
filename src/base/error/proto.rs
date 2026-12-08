@@ -3,7 +3,7 @@
 //! 当前协议约定：业务响应不再显式携带 `status` 字段；错误通过 gRPC `tonic::Status` 的
 //! `details` 承载 `flare_im_core_protocol::common::ErrorDetail`（见 `crate::base::error::grpc`）。
 //!
-//! 本模块仅提供：内部错误类型与 `flare-im-core-protocol-grpc-types` 的 `ErrorDetail` 之间的映射工具，
+//! 本模块仅提供：内部错误类型与 `flare-im-core-protocol` 的 `ErrorDetail` 之间的映射工具，
 //! 便于业务在非 gRPC 场景（如 MQ/WS）仍可携带结构化错误。
 
 #[cfg(feature = "proto")]
@@ -24,7 +24,7 @@ pub fn ok_error_detail(track: impl Into<String>) -> ProtoErrorDetail {
     }
 }
 
-/// 将内部 FlareError 映射为 `flare-im-core-protocol-grpc-types` 的 `ErrorDetail`（供 MQ/WS 等携带）。
+/// 将内部 FlareError 映射为 `flare-im-core-protocol` 的 `ErrorDetail`（供 MQ/WS 等携带）。
 #[cfg(feature = "proto")]
 pub fn to_error_detail(err: &FlareError, track: impl Into<String>) -> ProtoErrorDetail {
     let track = track.into();
