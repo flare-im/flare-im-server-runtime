@@ -4,13 +4,14 @@
 
 > ## ⚠ 请与同级仓库一起 clone
 
-本 crate 通过**路径依赖**引用 `../flare-im-core-protocol`。单独 clone 这一个仓是编译不过的——
+本 crate 通过**路径依赖**引用 `../flare-im-core-protocol` 和 `../flare-im-core-protocol-grpc`。单独 clone 这一个仓是编译不过的——
 `cargo metadata` 在读到你的代码之前就会失败，而报错指向一个内部工作区成员，
 完全看不出真正的原因。
 
 ```bash
 mkdir flare && cd flare
 git clone https://github.com/flare-im/flare-im-core-protocol.git
+git clone https://github.com/flare-im/flare-im-core-protocol-grpc.git
 git clone https://github.com/flare-im/flare-im-server-runtime.git
 cd flare-im-server-runtime && cargo check
 ```
@@ -76,18 +77,19 @@ flare-im-server-runtime = { version = "1.0.0", features = ["nats", "kafka"] }
 flare-im-server-runtime = { version = "1.0.0", features = ["full"] }
 ```
 
-该工作区还以相同版本发布了各个更底层的 crate：
+它是一个 crate，包含这些模块：
 
-| Crate | 用途 |
-|-------|-------|
-| `flare-im-server-runtime-base` | 上下文、错误、配置、ID 以及共享类型。 |
-| `flare-im-server-runtime-lifecycle` | 服务生命周期、任务编排、健康检查、优雅关闭以及状态追踪。 |
-| `flare-im-server-runtime-infra` | KV、token 校验、鉴权辅助工具以及遥测配置。 |
-| `flare-im-server-runtime-transport` | HTTP、gRPC、服务发现以及传输中间件。 |
-| `flare-im-server-runtime-messaging` | 事件总线、主题总线、NATS、Kafka、生产者、消费者以及重试辅助工具。 |
-| `flare-im-server-runtime` | 面向服务端应用的聚合再导出 crate。 |
+| 模块 | 用途 |
+|------|------|
+| `base` | 上下文、错误、ID 以及共享类型。 |
+| `config` | 分层配置加载：文件、环境变量覆盖、密钥引用和启动校验。 |
+| `lifecycle` | 服务生命周期、任务编排、健康检查、优雅关闭以及状态追踪。 |
+| `infra` | KV、token 校验、鉴权辅助工具以及遥测配置。 |
+| `transport` | HTTP、gRPC、服务发现以及传输中间件。 |
+| `messaging` | 事件总线、主题总线、NATS、Kafka、生产者、消费者以及重试辅助工具。 |
+| `gateway` | 描述驱动的 HTTP 网关和签名 gRPC 准入（feature `gateway`）。 |
 
-它们全部使用版本 `1.0.1`，以便应用团队保持依赖版本对齐。
+crate 根还再导出了多数服务要用的类型，如 `FlareError`、`Context`、`ServiceRuntime`。
 
 ## 功能开关（Feature Flags）
 
@@ -101,25 +103,29 @@ flare-im-server-runtime = { version = "1.0.0", features = ["full"] }
 | `kv` | 基础设施 KV 抽象。 |
 | `auth` | Token 校验、principal 模型以及组合校验器。 |
 | `telemetry` | Tracing subscriber 以及 OpenTelemetry 辅助工具。 |
-| `proto` | 到 `flare-im-core-protocol-grpc-types` 结构化载荷的可选桥接。 |
+| `postgres` / `redis` | SQLx 与 Redis 错误转换；PostgreSQL 连接获取观测。 |
+| `proto` | 到 `flare-im-core-protocol` 结构化载荷的可选桥接。 |
+| `gateway` | `gateway` 模块。 |
 | `full` | 启用所有公开的 server-core 能力。 |
+
+默认 feature：`postgres`、`redis`、`kv`、`auth`、`telemetry`、`redis-auth`、`mq`、`eventbus`。
 
 ## 架构
 
 ```text
 Application service
       |
-flare-im-server-runtime        re-export layer for service code
+flare-im-server-runtime        one crate; features pick the modules' optional parts
       |
-+-------------------+---------------------+--------------------+
-| flare-im-server-runtime-base   | flare-im-server-runtime-lifecycle  | flare-im-server-runtime-infra   |
-| context/errors/id | lifecycle/tasks     | auth/kv/telemetry  |
-+-------------------+---------------------+--------------------+
-      |
-+------------------------+------------------------+
-| flare-im-server-runtime-transport   | flare-im-server-runtime-messaging   |
-| HTTP/gRPC/discovery    | eventbus/MQ/NATS/Kafka |
-+------------------------+------------------------+
++--------------------+----------------------+---------------------+
+| base               | lifecycle            | infra               |
+| context/errors/id  | lifecycle/tasks      | auth/kv/telemetry   |
++--------------------+----------------------+---------------------+
+| config             | transport            | messaging           |
+| layered config     | HTTP/gRPC/discovery  | eventbus/MQ/NATS/Kafka |
++--------------------+----------------------+---------------------+
+| gateway (feature)  descriptor-driven HTTP gateways, signed gRPC admission |
++--------------------------------------------------------------------------+
 ```
 
 ## 运行时示例
@@ -156,9 +162,9 @@ fn require_app(ctx: &Context) -> Result<&str> {
 包级别的检查：
 
 ```bash
-cargo test --workspace --all-features
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
-cargo package -p flare-im-server-runtime
+cargo test --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps
+cargo package
 ```
 
 需要外部服务的用例统一标 `#[ignore = "requires ..."]`，上面的命令把它们记为 ignored，不会记为
@@ -166,14 +172,7 @@ passed。目前只有 etcd（`localhost:2379`）与 Consul（`localhost:8500`）
 用 `cargo test --features discovery --test etcd_backend_test -- --ignored`（或
 `consul_backend_test`）显式运行；服务不可达时直接失败，不会跳过。新增需要外部服务的用例照此写。
 
-发布整个工作区时，先发布依赖 crate：
-
-1. `flare-im-server-runtime-base`
-2. `flare-im-server-runtime-lifecycle`
-3. `flare-im-server-runtime-infra`
-4. `flare-im-server-runtime-transport`
-5. `flare-im-server-runtime-messaging`
-6. `flare-im-server-runtime`
+先发布 `flare-im-core-protocol` 和 `flare-im-core-protocol-grpc`：`cargo package` 会用它们的已发布版本验证本 crate。
 
 ## 许可证
 

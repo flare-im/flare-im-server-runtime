@@ -11,4 +11,4 @@
 
 P0 控制令牌和内部上下文分别使用独立密钥对。本提交提供密码学基础；调用链鉴权、角色传递、启动时密钥注入在 SEC-01/02 接入。仅增加 provider 不代表控制 RPC 已受到保护。
 
-验证：`cargo test -p flare-im-server-runtime-infra auth::token::tests`、`cargo test --workspace`。
+验证：`cargo test infra::auth::token::tests`、`cargo test`。

@@ -670,20 +670,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d674e81391d1e1ab681a28d99df07927c6d4aa5b027d7da16ba32d1d21ecd99"
 
 [[package]]
-name = "flare-im-core-protocol-grpc"
-version = "1.0.0"
-dependencies = [
- "flare-im-core-protocol-grpc-types",
- "prost",
- "prost-types",
- "serde",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
-]
-
-[[package]]
-name = "flare-im-core-protocol-grpc-types"
+name = "flare-im-core-protocol"
 version = "1.0.0"
 dependencies = [
  "prost",
@@ -693,210 +680,80 @@ dependencies = [
 ]
 
 [[package]]
-name = "flare-im-server-runtime"
+name = "flare-im-core-protocol-grpc"
 version = "1.0.0"
 dependencies = [
- "flare-im-server-runtime-base",
- "flare-im-server-runtime-config",
- "flare-im-server-runtime-infra",
- "flare-im-server-runtime-lifecycle",
- "flare-im-server-runtime-messaging",
- "flare-im-server-runtime-transport",
- "serde_json",
- "tokio",
- "tokio-test",
-]
-
-[[package]]
-name = "flare-im-server-runtime-base"
-version = "1.0.0"
-dependencies = [
- "anyhow",
- "bytes",
- "chrono",
- "flare-im-core-protocol-grpc-types",
+ "flare-im-core-protocol",
  "prost",
- "redis",
- "serde",
- "serde_json",
- "sqlx",
- "thiserror 2.0.21",
- "tokio",
- "tokio-test",
- "tokio-util",
- "toml 0.9.8",
- "tonic",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "flare-im-server-runtime-config"
-version = "1.0.0"
-dependencies = [
- "figment",
- "serde",
- "url",
- "zeroize",
-]
-
-[[package]]
-name = "flare-im-server-runtime-gateway"
-version = "1.0.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "axum",
- "base64",
- "bytes",
- "ed25519-dalek",
- "flare-im-core-protocol-grpc",
- "flare-im-server-runtime-base",
- "flare-im-server-runtime-infra",
- "flare-im-server-runtime-transport",
- "form_urlencoded",
- "futures-util",
- "http",
- "hyper-util",
- "jsonwebtoken",
- "percent-encoding",
- "prometheus",
- "prost",
- "prost-reflect",
  "prost-types",
- "regex",
- "reqwest",
  "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "tokio-stream",
  "tonic",
- "tower",
- "tracing",
- "uuid",
+ "tonic-prost",
+ "tonic-prost-build",
 ]
 
 [[package]]
-name = "flare-im-server-runtime-infra"
-version = "1.0.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "base64",
- "chrono",
- "ed25519-dalek",
- "etcd-client",
- "flare-im-server-runtime-base",
- "hmac 0.12.1",
- "ipnet",
- "jsonwebtoken",
- "opentelemetry",
- "opentelemetry-otlp",
- "opentelemetry-proto",
- "opentelemetry_sdk",
- "prometheus",
- "rand 0.8.7",
- "redis",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sqlx",
- "subtle",
- "thiserror 2.0.21",
- "tokio",
- "tokio-stream",
- "tokio-test",
- "tonic",
- "tracing",
- "tracing-log",
- "tracing-opentelemetry",
- "tracing-subscriber",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "flare-im-server-runtime-lifecycle"
-version = "1.0.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "flare-im-server-runtime-base",
- "futures",
- "num_cpus",
- "serde",
- "thiserror 2.0.21",
- "tokio",
- "tokio-stream",
- "tokio-test",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "flare-im-server-runtime-messaging"
+name = "flare-im-server-runtime"
 version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-broadcast",
  "async-nats",
  "async-trait",
+ "axum",
+ "base64",
+ "bytes",
  "chrono",
- "flare-im-core-protocol-grpc-types",
- "flare-im-server-runtime-base",
- "flare-im-server-runtime-lifecycle",
+ "ed25519-dalek",
+ "etcd-client",
+ "figment",
+ "flare-im-core-protocol",
+ "flare-im-core-protocol-grpc",
+ "form_urlencoded",
  "futures",
  "futures-util",
+ "hmac 0.12.1",
+ "http",
+ "hyper-util",
+ "ipnet",
+ "jsonwebtoken",
+ "num_cpus",
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry-proto",
+ "opentelemetry_sdk",
+ "percent-encoding",
  "prometheus",
  "prost",
+ "prost-reflect",
+ "prost-types",
+ "rand 0.8.7",
  "rdkafka",
+ "redis",
+ "regex",
+ "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "subtle",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-stream",
  "tokio-test",
  "tokio-util",
- "tonic",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "flare-im-server-runtime-transport"
-version = "1.0.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "axum",
- "base64",
- "chrono",
- "ed25519-dalek",
- "etcd-client",
- "flare-im-core-protocol-grpc-types",
- "flare-im-server-runtime-base",
- "flare-im-server-runtime-config",
- "flare-im-server-runtime-infra",
- "flare-im-server-runtime-lifecycle",
- "futures",
- "http",
- "prost",
- "reqwest",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tokio-stream",
- "tokio-test",
+ "toml 0.9.8",
  "tonic",
  "tower",
  "tower-http",
  "tracing",
+ "tracing-log",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+ "url",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

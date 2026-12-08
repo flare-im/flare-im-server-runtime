@@ -103,7 +103,7 @@ Core 侧与 IM Server `flare-im-common::auth` 同一规则：
 
 ```rust,ignore
 use flare_im_server_runtime::{require_staff_permission, require_staff_permission_any, staff_claims};
-use flare_im_server_runtime_infra::auth::management::permission;
+use flare_im_server_runtime::infra::auth::management::permission;
 
 let claims = require_staff_permission(&ctx, permission::USERS_KICK)?;
 // 未验签上下文 UNAUTHENTICATED；非 Staff 或 permission 不符 PERMISSION_DENIED。

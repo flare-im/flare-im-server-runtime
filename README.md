@@ -4,7 +4,7 @@ English · [Simplified Chinese](README.zh-CN.md)
 
 > ## ⚠ Clone this next to its sibling repos
 
-This crate depends on `flare-im-core-protocol-grpc-types` by **path**, at `../flare-im-core-protocol`. Cloning this
+This crate depends on `flare-im-core-protocol` and `flare-im-core-protocol-grpc` by **path**, at `../flare-im-core-protocol` and `../flare-im-core-protocol-grpc`. Cloning this
 repository on its own does not build — `cargo metadata` fails before it reaches your
 code, with an error naming an internal workspace member that tells you nothing about
 the real cause.
@@ -12,6 +12,7 @@ the real cause.
 ```bash
 mkdir flare && cd flare
 git clone https://github.com/flare-im/flare-im-core-protocol.git
+git clone https://github.com/flare-im/flare-im-core-protocol-grpc.git
 git clone https://github.com/flare-im/flare-im-server-runtime.git
 cd flare-im-server-runtime && cargo check
 ```
@@ -61,19 +62,19 @@ flare-im-server-runtime = { version = "1.0.0", features = ["nats", "kafka"] }
 flare-im-server-runtime = { version = "1.0.0", features = ["full"] }
 ```
 
-The workspace also publishes the lower-level crates with the same version:
+It is one crate. Its modules:
 
-| Crate | Purpose |
-|-------|---------|
-| `flare-im-server-runtime-base` | Context, errors, configuration, IDs, and shared types. |
-| `flare-im-server-runtime-lifecycle` | Service lifecycle, task orchestration, health, shutdown, and state tracking. |
-| `flare-im-server-runtime-infra` | KV, token validation, auth helpers, and telemetry setup. |
-| `flare-im-server-runtime-transport` | HTTP, gRPC, service discovery, and transport middleware. |
-| `flare-im-server-runtime-messaging` | Event bus, topic bus, NATS, Kafka, producers, consumers, and retry helpers. |
-| `flare-im-server-runtime` | Aggregated re-export crate for server applications. |
+| Module | Purpose |
+|--------|---------|
+| `base` | Context, errors, IDs, and shared types. |
+| `config` | Layered configuration loading: files, environment overrides, secret references and startup validation. |
+| `lifecycle` | Service lifecycle, task orchestration, health, shutdown, and state tracking. |
+| `infra` | KV, token validation, auth helpers, and telemetry setup. |
+| `transport` | HTTP, gRPC, service discovery, and transport middleware. |
+| `messaging` | Event bus, topic bus, NATS, Kafka, producers, consumers, and retry helpers. |
+| `gateway` | Descriptor-driven HTTP gateways and signed gRPC admission (feature `gateway`). |
 
-All of them use version `1.0.1` so application teams can keep dependency
-versions aligned.
+The crate root also re-exports the items most services use, such as `FlareError`, `Context` and `ServiceRuntime`.
 
 ## Feature Flags
 
@@ -87,25 +88,29 @@ versions aligned.
 | `kv` | Infrastructure KV abstractions. |
 | `auth` | Token validation, principal model, and composite validators. |
 | `telemetry` | Tracing subscriber and OpenTelemetry helpers. |
-| `proto` | Optional bridge to `flare-im-core-protocol-grpc-types` structured payloads. |
+| `postgres` / `redis` | SQLx and Redis error conversions; PostgreSQL acquisition observation. |
+| `proto` | Optional bridge to `flare-im-core-protocol` structured payloads. |
+| `gateway` | The `gateway` module. |
 | `full` | Enables all public server-core capabilities. |
+
+Default features: `postgres`, `redis`, `kv`, `auth`, `telemetry`, `redis-auth`, `mq`, `eventbus`.
 
 ## Architecture
 
 ```text
 Application service
       |
-flare-im-server-runtime        re-export layer for service code
+flare-im-server-runtime        one crate; features pick the modules' optional parts
       |
-+-------------------+---------------------+--------------------+
-| flare-im-server-runtime-base   | flare-im-server-runtime-lifecycle  | flare-im-server-runtime-infra   |
-| context/errors/id | lifecycle/tasks     | auth/kv/telemetry  |
-+-------------------+---------------------+--------------------+
-      |
-+------------------------+------------------------+
-| flare-im-server-runtime-transport   | flare-im-server-runtime-messaging   |
-| HTTP/gRPC/discovery    | eventbus/MQ/NATS/Kafka |
-+------------------------+------------------------+
++--------------------+----------------------+---------------------+
+| base               | lifecycle            | infra               |
+| context/errors/id  | lifecycle/tasks      | auth/kv/telemetry   |
++--------------------+----------------------+---------------------+
+| config             | transport            | messaging           |
+| layered config     | HTTP/gRPC/discovery  | eventbus/MQ/NATS/Kafka |
++--------------------+----------------------+---------------------+
+| gateway (feature)  descriptor-driven HTTP gateways, signed gRPC admission |
++--------------------------------------------------------------------------+
 ```
 
 ## Runtime Example
@@ -142,9 +147,9 @@ fn require_app(ctx: &Context) -> Result<&str> {
 For package-level checks:
 
 ```bash
-cargo test --workspace --all-features
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
-cargo package -p flare-im-server-runtime
+cargo test --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps
+cargo package
 ```
 
 Tests that need a running service are marked `#[ignore = "requires ..."]`, so the
@@ -154,14 +159,7 @@ explicitly with `cargo test --features discovery --test etcd_backend_test -- --i
 (or `consul_backend_test`); an unreachable service fails the test instead of
 skipping it. New tests that need external services follow the same rule.
 
-When publishing the full workspace, publish dependency crates first:
-
-1. `flare-im-server-runtime-base`
-2. `flare-im-server-runtime-lifecycle`
-3. `flare-im-server-runtime-infra`
-4. `flare-im-server-runtime-transport`
-5. `flare-im-server-runtime-messaging`
-6. `flare-im-server-runtime`
+Publish `flare-im-core-protocol` and `flare-im-core-protocol-grpc` first: `cargo package` verifies this crate against their published versions.
 
 ## License
 

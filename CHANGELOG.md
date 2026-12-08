@@ -12,6 +12,10 @@
 
 下列改动与 1.1.0 的公开 API 或 Redis 存储格式不兼容，升级时须同步调整调用方。
 
+- 七个子包并进本包，成为同名模块：`flare-im-server-runtime-{base,config,infra,lifecycle,messaging,transport,gateway}`
+  不再发布。`flare_im_server_runtime_<模块>::` 改为 `flare_im_server_runtime::<模块>::`，导出宏仍在包根
+  （`flare_im_server_runtime::flare_err!` 等）。原来依赖子包的，改为依赖本包并开对应 feature：网关开 `gateway`，
+  其余能力（`nats`、`kafka`、`http` 等）的 feature 名不变。
 - 数据面「租户」统一改称应用：所有 `tenant_id` / `tenant` 标识符、声明与参数改为 `app_id` / `app`
   （`Context::with_app_id` / `app_id`、`require_app_id`、`extract_app_id`、`require_app_id_from_ctx`、
   `ClientContextConfig::with_default_app_id`、`context_interceptor_with_app(_and_user)`、`TokenClaims`、

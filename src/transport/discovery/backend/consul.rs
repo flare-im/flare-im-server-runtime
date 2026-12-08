@@ -1,0 +1,815 @@
+//! Consul 服务发现后端
+
+use async_trait::async_trait;
+use reqwest::Client as HttpClient;
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::sync::Mutex;
+
+use crate::transport::discovery::{DiscoveryBackend, DiscoveryConfig, ServiceInstance};
+use base64::Engine;
+use crate::infra::kv::{KvBackend, KvEntry, KvError};
+
+struct DiscoverCacheEntry {
+    instances: Vec<ServiceInstance>,
+    fetched_at: Instant,
+}
+
+/// 进程级 Consul 句柄：共享 HTTP 连接池与发现缓存。
+///
+/// 每个进程在 bootstrap 里建一个，经 [`crate::transport::discovery::DiscoveryFactory`] 注入每个 Consul 后端；
+/// 各 ServiceDiscover 各开 client 会占满 Consul 的并发连接上限。
+#[derive(Clone)]
+pub struct ConsulAgent {
+    http: Arc<HttpClient>,
+    discover_cache: Arc<Mutex<HashMap<String, DiscoverCacheEntry>>>,
+}
+
+impl ConsulAgent {
+    /// 本地 Consul 必须直连：系统 / 环境 HTTP 代理会拦截 localhost，导致注册失败。
+    ///
+    /// reqwest 只在 TLS 后端初始化失败时建不出 client，这时进程本就无法工作，所以在启动时直接 panic。
+    pub fn new() -> Self {
+        let http = HttpClient::builder()
+            .no_proxy()
+            .pool_max_idle_per_host(32)
+            .build()
+            .expect("build Consul HTTP client");
+        Self {
+            http: Arc::new(http),
+            discover_cache: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+}
+
+impl Default for ConsulAgent {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn discover_cache_key(
+    service_type: &str,
+    namespace: Option<&str>,
+    version: Option<&str>,
+    tags: Option<&HashMap<String, String>>,
+) -> String {
+    let mut key = format!(
+        "{}|ns={}|ver={}",
+        service_type,
+        namespace.unwrap_or(""),
+        version.unwrap_or("")
+    );
+    if let Some(tag_filters) = tags {
+        let mut pairs: Vec<_> = tag_filters.iter().collect();
+        pairs.sort_by(|a, b| a.0.cmp(b.0));
+        for (k, v) in pairs {
+            key.push('|');
+            key.push_str(k);
+            key.push('=');
+            key.push_str(v);
+        }
+    }
+    key
+}
+
+fn response_is_rate_limited(status: reqwest::StatusCode, body: &str) -> bool {
+    status.as_u16() == 429
+        || body.contains("too many concurrent connections")
+        || body.contains("rate limit")
+}
+
+/// Consul 服务发现后端
+pub struct ConsulBackend {
+    http_client: Arc<HttpClient>,
+    discover_cache: Arc<Mutex<HashMap<String, DiscoverCacheEntry>>>,
+    consul_url: String,
+    /// 注册与发现的调优值
+    tuning: crate::transport::discovery::DiscoveryTuning,
+}
+
+impl ConsulBackend {
+    /// 创建新的 Consul 后端
+    pub async fn new(
+        config: &DiscoveryConfig,
+        agent: &ConsulAgent,
+    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let consul_url = config
+            .backend_config
+            .get("url")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| "http://localhost:8500".to_string());
+
+        Ok(Self {
+            http_client: agent.http.clone(),
+            discover_cache: agent.discover_cache.clone(),
+            consul_url,
+            tuning: config.tuning.clone(),
+        })
+    }
+}
+
+#[async_trait]
+impl KvBackend for ConsulBackend {
+    /// 获取键值
+    async fn get(&self, key: &str) -> Result<Option<KvEntry>, KvError> {
+        let url = format!("{}/v1/kv/{}", self.consul_url, key.trim_start_matches('/'));
+
+        match self.http_client.get(&url).send().await {
+            Ok(response) => {
+                if response.status().is_success() {
+                    let body: Vec<serde_json::Value> = response.json().await.map_err(|e| {
+                        KvError::OperationFailed(format!("Failed to parse consul response: {}", e))
+                    })?;
+
+                    if let Some(first) = body.first() {
+                        // 从响应中提取Value字段并进行base64解码
+                        if let Some(value_base64) = first.get("Value").and_then(|v| v.as_str()) {
+                            // base64解码
+                            let value_bytes = base64::engine::general_purpose::STANDARD
+                                .decode(value_base64)
+                                .map_err(|e| {
+                                    KvError::OperationFailed(format!(
+                                        "Failed to decode base64 value from consul: {}",
+                                        e
+                                    ))
+                                })?;
+
+                            let entry = KvEntry {
+                                key: first
+                                    .get("Key")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                value: value_bytes,
+                                version: first.get("Version").and_then(|v| v.as_u64()).unwrap_or(0),
+                                create_revision: first
+                                    .get("CreateIndex")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                mod_revision: first
+                                    .get("ModifyIndex")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                lease: first.get("Lease").and_then(|v| v.as_i64()).unwrap_or(0),
+                            };
+
+                            Ok(Some(entry))
+                        } else {
+                            Err(KvError::KeyNotFound(key.to_string()))
+                        }
+                    } else {
+                        Ok(None)
+                    }
+                } else {
+                    Err(KvError::OperationFailed(format!(
+                        "Failed to get key from consul, status: {}",
+                        response.status()
+                    )))
+                }
+            }
+            Err(e) => Err(KvError::OperationFailed(format!(
+                "Failed to get key from consul: {}",
+                e
+            ))),
+        }
+    }
+
+    /// 获取多个键值
+    async fn get_range(&self, key: &str, _range_end: &str) -> Result<Vec<KvEntry>, KvError> {
+        // Consul 不直接支持范围查询，我们可以通过前缀查询来模拟
+        let keys = self.prefix_keys(key).await?;
+        let mut entries = Vec::new();
+        for k in keys {
+            let k_owned = k.clone();
+            if let Some(entry) = self.get(&k_owned).await? {
+                entries.push(entry);
+            }
+        }
+        Ok(entries)
+    }
+
+    /// 设置键值
+    async fn put(&self, key: &str, value: &[u8]) -> Result<(), KvError> {
+        let url = format!("{}/v1/kv/{}", self.consul_url, key.trim_start_matches('/'));
+        let value_base64 = base64::engine::general_purpose::STANDARD.encode(value);
+
+        match self.http_client.put(&url).body(value_base64).send().await {
+            Ok(response) => {
+                if response.status().is_success() {
+                    Ok(())
+                } else {
+                    Err(KvError::OperationFailed(format!(
+                        "Failed to put key to consul, status: {}",
+                        response.status()
+                    )))
+                }
+            }
+            Err(e) => Err(KvError::OperationFailed(format!(
+                "Failed to put key to consul: {}",
+                e
+            ))),
+        }
+    }
+
+    /// 删除键
+    async fn delete(&self, key: &str) -> Result<bool, KvError> {
+        let url = format!("{}/v1/kv/{}", self.consul_url, key.trim_start_matches('/'));
+
+        match self.http_client.delete(&url).send().await {
+            Ok(response) => {
+                if response.status().is_success() {
+                    Ok(true)
+                } else {
+                    Err(KvError::OperationFailed(format!(
+                        "Failed to delete key from consul, status: {}",
+                        response.status()
+                    )))
+                }
+            }
+            Err(e) => Err(KvError::OperationFailed(format!(
+                "Failed to delete key from consul: {}",
+                e
+            ))),
+        }
+    }
+
+    /// 删除范围内的键
+    async fn delete_range(&self, key: &str, _range_end: &str) -> Result<u64, KvError> {
+        // Consul 不直接支持范围删除，我们可以通过前缀查询来模拟
+        let keys = self.prefix_keys(key).await?;
+        let mut count = 0u64;
+
+        for k in keys {
+            if self.delete(&k).await? {
+                count += 1;
+            }
+        }
+
+        Ok(count)
+    }
+
+    /// 获取键的前缀列表
+    async fn prefix_keys(&self, prefix: &str) -> Result<Vec<String>, KvError> {
+        let url = format!(
+            "{}/v1/kv/{}?keys",
+            self.consul_url,
+            prefix.trim_start_matches('/')
+        );
+
+        match self.http_client.get(&url).send().await {
+            Ok(response) => {
+                if response.status().is_success() {
+                    let keys: Vec<String> = response.json().await.map_err(|e| {
+                        KvError::OperationFailed(format!("Failed to parse consul response: {}", e))
+                    })?;
+                    Ok(keys)
+                } else {
+                    Err(KvError::OperationFailed(format!(
+                        "Failed to get prefix keys from consul, status: {}",
+                        response.status()
+                    )))
+                }
+            }
+            Err(e) => Err(KvError::OperationFailed(format!(
+                "Failed to get prefix keys from consul: {}",
+                e
+            ))),
+        }
+    }
+}
+
+#[async_trait]
+impl DiscoveryBackend for ConsulBackend {
+    async fn discover(
+        &self,
+        service_type: &str,
+        namespace: Option<&str>,
+        version: Option<&str>,
+        tags: Option<&HashMap<String, String>>,
+    ) -> Result<Vec<ServiceInstance>, Box<dyn std::error::Error + Send + Sync>> {
+        let cache_key = discover_cache_key(service_type, namespace, version, tags);
+        let ttl = Duration::from_secs(self.tuning.discover_cache_ttl_secs.max(1));
+
+        {
+            let cache = self.discover_cache.lock().await;
+            if let Some(entry) = cache.get(&cache_key)
+                && entry.fetched_at.elapsed() < ttl
+            {
+                return Ok(entry.instances.clone());
+            }
+        }
+
+        match self
+            .discover_uncached(service_type, namespace, version, tags)
+            .await
+        {
+            Ok(instances) => {
+                let mut cache = self.discover_cache.lock().await;
+                cache.insert(
+                    cache_key,
+                    DiscoverCacheEntry {
+                        instances: instances.clone(),
+                        fetched_at: Instant::now(),
+                    },
+                );
+                Ok(instances)
+            }
+            Err(error) => {
+                let cache = self.discover_cache.lock().await;
+                if let Some(entry) = cache.get(&cache_key) {
+                    tracing::warn!(
+                        service_type = %service_type,
+                        error = %error,
+                        stale_age_secs = entry.fetched_at.elapsed().as_secs(),
+                        "Consul discover failed; using stale cached instances"
+                    );
+                    return Ok(entry.instances.clone());
+                }
+                Err(error)
+            }
+        }
+    }
+
+    async fn register(
+        &self,
+        instance: ServiceInstance,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let url = format!("{}/v1/agent/service/register", self.consul_url);
+
+        let mut tags = Vec::new();
+        for (key, value) in &instance.tags {
+            tags.push(format!("{}={}", key, value));
+        }
+        if let Some(version) = &instance.version {
+            tags.push(format!("version={}", version));
+        }
+        if let Some(namespace) = &instance.namespace {
+            tags.push(format!("namespace={}", namespace));
+        }
+
+        // 处理地址：注册进 Consul 的必须是**别人能连上的**地址，不是绑定地址。
+        //
+        // 绑 0.0.0.0 时以前一律登记成 127.0.0.1。单机部署没问题（大家都在同一台），
+        // 但**容器里每个 127.0.0.1 都是各自的 loopback**：服务注册成功、健康检查也过，
+        // 而任何跨服务调用都会 `tcp connect error`——注册表看着完全正常，
+        // 排查时很难想到问题出在登记的地址上。
+        //
+        // 所以给一个显式的对外地址入口：容器编排里把它设成服务名（compose 网络的
+        // DNS 能解析），不设时保持原行为，单机部署不受影响。
+        let service_ip = instance.address.ip();
+        let advertise_host = self.tuning.advertise_host.clone();
+        let service_address = match advertise_host {
+            Some(host) => host,
+            None if service_ip.is_unspecified() => {
+                // 0.0.0.0 或 :: 转换为 127.0.0.1 或 ::1
+                if service_ip.is_ipv4() {
+                    "127.0.0.1".to_string()
+                } else {
+                    "::1".to_string()
+                }
+            }
+            None => service_ip.to_string(),
+        };
+
+        // 构建健康检查配置
+        // 对于 gRPC 服务，默认使用 TTL 检查（因为可能没有 HTTP 健康检查端点）
+        // 如果设置了 <prefix>_CONSUL_USE_HTTP_CHECK 环境变量，则使用 HTTP 检查
+        let check_id = format!("service:{}", instance.instance_id);
+        let check = if self.tuning.http_check {
+            // HTTP 健康检查模式
+            serde_json::json!({
+                "HTTP": format!("http://{}:{}/health", service_address, instance.address.port()),
+                "Interval": "10s",
+                "Timeout": "5s",
+                "DeregisterCriticalServiceAfter": "90s"
+            })
+        } else {
+            // TTL 检查模式（默认，适合 gRPC 服务）
+            // TTL 检查的 check_id 格式为 "service:<service_id>"
+            // 服务需要定期调用 Consul 的 TTL 更新接口来保持健康状态
+            //
+            // TTL 配置策略（从环境变量读取，默认 45 秒）：
+            // - 快速感知：心跳 15s，TTL 30s（故障检测 < 30s，适合关键服务）
+            // - 平衡模式：心跳 20s，TTL 45s（故障检测 < 45s，推荐）
+            // - 宽松模式：心跳 30s，TTL 60s（故障检测 < 60s，适合非关键服务）
+            //
+            // TTL 应该是心跳间隔的 2-2.5 倍，确保网络抖动时不会误判
+            let ttl_seconds = self.tuning.ttl_secs; // 默认 45 秒（平衡模式）
+
+            let deregister_seconds = ttl_seconds * 2; // 注销延迟 = TTL * 2
+
+            serde_json::json!({
+                "CheckID": check_id.clone(),
+                "TTL": format!("{}s", ttl_seconds),
+                "DeregisterCriticalServiceAfter": format!("{}s", deregister_seconds)
+            })
+        };
+
+        let payload = serde_json::json!({
+            "ID": instance.instance_id,
+            "Name": instance.service_type,
+            "Tags": tags,
+            "Meta": instance_meta(&instance),
+            "Address": service_address,
+            "Port": instance.address.port(),
+            "Check": check
+        });
+
+        self.http_client
+            .put(&url)
+            .json(&payload)
+            .send()
+            .await?
+            .error_for_status()?;
+
+        Ok(())
+    }
+
+    async fn heartbeat(
+        &self,
+        instance: &ServiceInstance,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        // Consul TTL 检查：调用专门的 TTL 更新 API
+        // check_id 格式为 "service:<instance_id>"
+        let check_id = format!("service:{}", instance.instance_id);
+        let url = format!("{}/v1/agent/check/pass/{}", self.consul_url, check_id);
+
+        // 使用 timeout 确保请求不会无限等待，避免阻塞心跳任务
+        match tokio::time::timeout(
+            tokio::time::Duration::from_secs(5),
+            self.http_client.put(&url).send(),
+        )
+        .await
+        {
+            Ok(Ok(resp)) => {
+                if !resp.status().is_success() {
+                    return Err(
+                        format!("Consul TTL update failed with status: {}", resp.status()).into(),
+                    );
+                }
+                Ok(())
+            }
+            Ok(Err(e)) => Err(format!("Consul TTL update request failed: {}", e).into()),
+            Err(_) => Err("Consul TTL update timeout (5s)".into()),
+        }
+    }
+
+    async fn unregister(
+        &self,
+        instance_id: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let url = format!(
+            "{}/v1/agent/service/deregister/{}",
+            self.consul_url, instance_id
+        );
+        self.http_client
+            .put(&url)
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(())
+    }
+
+    async fn watch(
+        &self,
+        service_type: &str,
+    ) -> Result<
+        tokio::sync::mpsc::Receiver<ServiceInstance>,
+        Box<dyn std::error::Error + Send + Sync>,
+    > {
+        let (tx, rx) = tokio::sync::mpsc::channel(100);
+        let http_client = self.http_client.clone();
+        let service_type = service_type.to_string();
+        let url = format!("{}/v1/health/service/{}", self.consul_url, service_type);
+
+        tokio::spawn(async move {
+            let mut index = 0u64;
+            loop {
+                let query = [("passing", "true"), ("wait", "10s")];
+                let request = http_client
+                    .get(&url)
+                    .query(&query)
+                    .query(&[("index", index)])
+                    .send();
+                let response = tokio::select! {
+                    () = tx.closed() => return,
+                    response = request => response.and_then(reqwest::Response::error_for_status),
+                };
+                let Ok(response) = response else {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    continue;
+                };
+                let next_index = response
+                    .headers()
+                    .get("X-Consul-Index")
+                    .and_then(|header| header.to_str().ok())
+                    .and_then(|header| header.parse::<u64>().ok())
+                    .unwrap_or_default();
+                if next_index == index {
+                    continue;
+                }
+                index = if next_index < index { 0 } else { next_index };
+                let Ok(services) = response.json::<Vec<serde_json::Value>>().await else {
+                    continue;
+                };
+                for service in services {
+                    if let Ok(Some(instance)) =
+                        instance_from_health_entry(&service_type, &service).await
+                        && tx.send(instance).await.is_err()
+                    {
+                        return;
+                    }
+                }
+            }
+        });
+
+        Ok(rx)
+    }
+}
+
+/// 注册时随实例写进 Consul `Meta` 的元数据：region / zone 是一等字段（不只是标签），
+/// 发现方按可用区挑实例、运维在 Consul 里查看都读它。
+fn instance_meta(instance: &ServiceInstance) -> serde_json::Map<String, serde_json::Value> {
+    let mut meta = serde_json::Map::new();
+    let fields = [
+        ("region", instance.metadata.region.as_deref()),
+        ("zone", instance.metadata.zone.as_deref()),
+    ];
+    for (key, value) in fields {
+        if let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) {
+            meta.insert(
+                key.to_string(),
+                serde_json::Value::String(value.to_string()),
+            );
+        }
+    }
+    meta
+}
+
+/// 发现结果里的 region / zone：优先 `Meta`，其次同名标签（老版本只写标签）。
+fn apply_location_metadata(instance: &mut ServiceInstance, service: &serde_json::Value) {
+    let meta = service.get("Meta");
+    let pick = |key: &str, tags: &HashMap<String, String>| {
+        meta.and_then(|meta| meta.get(key))
+            .and_then(|value| value.as_str())
+            .map(str::to_string)
+            .or_else(|| tags.get(key).cloned())
+            .filter(|value| !value.is_empty())
+    };
+    let region = pick("region", &instance.tags);
+    let zone = pick("zone", &instance.tags);
+    instance.metadata.region = region;
+    instance.metadata.zone = zone;
+}
+
+impl ConsulBackend {
+    /// 向 Consul 要这个服务的健康条目（可只要通过检查的），限流时报错。
+    async fn fetch_health_entries(
+        &self,
+        service_type: &str,
+        tags: Option<&HashMap<String, String>>,
+    ) -> Result<Vec<serde_json::Value>, Box<dyn std::error::Error + Send + Sync>> {
+        let passing_only = self.tuning.passing_only;
+
+        let url = format!("{}/v1/health/service/{}", self.consul_url, service_type);
+        let mut query_params = vec![];
+        if passing_only {
+            query_params.push(("passing", "true"));
+        }
+
+        let resp = self
+            .http_client
+            .get(&url)
+            .query(&query_params)
+            .send()
+            .await?;
+
+        let status = resp.status();
+        let resp_text = resp
+            .text()
+            .await
+            .map_err(|e| format!("Failed to read response body: {}", e))?;
+
+        if response_is_rate_limited(status, &resp_text) {
+            return Err(format!(
+                "Consul rate limited (status={}): {}",
+                status,
+                resp_text.chars().take(120).collect::<String>()
+            )
+            .into());
+        }
+
+        tracing::trace!(
+            service_type = %service_type,
+            url = %url,
+            status = %status,
+            response_len = resp_text.len(),
+            tag_filters = ?tags,
+            "Consul service discovery response"
+        );
+
+        let services: Vec<serde_json::Value> = serde_json::from_str(&resp_text).map_err(|e| {
+            tracing::error!(
+                service_type = %service_type,
+                error = %e,
+                response_preview = %resp_text.chars().take(500).collect::<String>(),
+                "Failed to parse Consul response as JSON"
+            );
+            format!(
+                "error decoding response body: {} (response preview: {})",
+                e,
+                resp_text.chars().take(200).collect::<String>()
+            )
+        })?;
+        Ok(services)
+    }
+
+    async fn discover_uncached(
+        &self,
+        service_type: &str,
+        namespace: Option<&str>,
+        version: Option<&str>,
+        tags: Option<&HashMap<String, String>>,
+    ) -> Result<Vec<ServiceInstance>, Box<dyn std::error::Error + Send + Sync>> {
+        let services = self.fetch_health_entries(service_type, tags).await?;
+
+        let total_services_count = services.len();
+        tracing::trace!(
+            service_type = %service_type,
+            services_count = total_services_count,
+            "Parsed Consul services"
+        );
+
+        let mut instances = Vec::new();
+        for svc in services {
+            let Some(instance) = instance_from_health_entry(service_type, &svc).await? else {
+                continue;
+            };
+
+            if let Some(ns) = namespace
+                && !instance.matches_namespace(Some(ns))
+            {
+                continue;
+            }
+
+            if let Some(ver) = version
+                && !instance.matches_version(Some(ver))
+            {
+                continue;
+            }
+
+            if let Some(tag_filters) = tags
+                && !instance.matches_tags(tag_filters)
+            {
+                continue;
+            }
+
+            instances.push(instance);
+        }
+
+        tracing::debug!(
+            service_type = %service_type,
+            total_found = total_services_count,
+            filtered_count = instances.len(),
+            tag_filters = ?tags,
+            "Consul service discovery completed"
+        );
+
+        Ok(instances)
+    }
+}
+
+/// 一条 Consul 健康条目转成服务实例；地址既不是 IP 也解析不了时跳过（返回 `None`）。
+async fn instance_from_health_entry(
+    service_type: &str,
+    svc: &serde_json::Value,
+) -> Result<Option<ServiceInstance>, Box<dyn std::error::Error + Send + Sync>> {
+    let service = svc.get("Service").ok_or("Invalid service format")?;
+    let address = service
+        .get("Address")
+        .and_then(|v| v.as_str())
+        .ok_or("Missing address")?;
+    let port = service
+        .get("Port")
+        .and_then(|v| v.as_u64())
+        .ok_or("Missing port")?;
+
+    // 注册进 Consul 的地址**可能是主机名**（容器编排里就是服务名），
+    // 而 `SocketAddr::parse` 只认 IP 字面量。以前直接 parse，遇到主机名会
+    // 整个发现调用失败（`?` 会中断整批实例），调用方于是退到静态兜底 ——
+    // 表现是「服务明明注册着，却发现不到」。
+    //
+    // 所以先按 IP 解析，失败再走一次 DNS。IP 字面量的路径一字不变。
+    let endpoint = format!("{}:{}", address, port);
+    let socket_addr = match endpoint.parse::<SocketAddr>() {
+        Ok(addr) => addr,
+        Err(_) => match tokio::net::lookup_host(&endpoint).await {
+            Ok(mut addrs) => addrs
+                .next()
+                .ok_or_else(|| format!("Invalid address: {endpoint} resolved to nothing"))?,
+            Err(e) => {
+                // 单个实例解析不了不该拖垮整批：跳过它，其余照常返回。
+                tracing::warn!(
+                    service_type = %service_type,
+                    endpoint = %endpoint,
+                    error = %e,
+                    "skip instance: address is neither an IP nor resolvable"
+                );
+                return Ok(None);
+            }
+        },
+    };
+
+    let default_id = format!("{}-{}", service_type, address);
+    let instance_id = service
+        .get("ID")
+        .and_then(|v| v.as_str())
+        .unwrap_or(&default_id);
+
+    let mut instance = ServiceInstance::new(service_type, instance_id, socket_addr);
+
+    if let Some(tags_array) = service.get("Tags").and_then(|v| v.as_array()) {
+        for tag in tags_array {
+            if let Some(tag_str) = tag.as_str() {
+                if let Some((key, value)) = tag_str.split_once('=') {
+                    instance = instance.with_tag(key, value);
+                } else {
+                    instance = instance.with_tag(tag_str, "true");
+                }
+            }
+        }
+    }
+    instance.namespace = instance.tags.get("namespace").cloned();
+    instance.version = instance.tags.get("version").cloned();
+    apply_location_metadata(&mut instance, service);
+
+    let instance_tags: Vec<String> = instance
+        .tags
+        .iter()
+        .map(|(k, v)| format!("{}={}", k, v))
+        .collect();
+    tracing::trace!(
+        service_type = %service_type,
+        instance_id = %instance.instance_id,
+        address = %instance.address,
+        tags = ?instance_tags,
+        "Found service instance from Consul"
+    );
+    Ok(Some(instance))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// region / zone 随注册写进 Meta，发现时读回实例元数据（老实例只有标签时读标签）。
+    #[test]
+    fn region_and_zone_round_trip_through_consul_meta() {
+        let mut instance = ServiceInstance::new(
+            "access-gateway",
+            "gateway-a",
+            "127.0.0.1:60052".parse().unwrap(),
+        );
+        instance.metadata.region = Some("cn-north".into());
+        instance.metadata.zone = Some("az-1".into());
+        let meta = instance_meta(&instance);
+        assert_eq!(
+            meta.get("region").and_then(|v| v.as_str()),
+            Some("cn-north")
+        );
+        assert_eq!(meta.get("zone").and_then(|v| v.as_str()), Some("az-1"));
+
+        let service = serde_json::json!({ "Meta": meta });
+        let mut discovered = ServiceInstance::new(
+            "access-gateway",
+            "gateway-a",
+            "127.0.0.1:60052".parse().unwrap(),
+        );
+        apply_location_metadata(&mut discovered, &service);
+        assert_eq!(discovered.metadata.region.as_deref(), Some("cn-north"));
+        assert_eq!(discovered.metadata.zone.as_deref(), Some("az-1"));
+
+        let legacy = serde_json::json!({});
+        let mut tagged = ServiceInstance::new(
+            "access-gateway",
+            "gateway-b",
+            "127.0.0.1:60052".parse().unwrap(),
+        )
+        .with_tag("zone", "az-2");
+        apply_location_metadata(&mut tagged, &legacy);
+        assert_eq!(tagged.metadata.zone.as_deref(), Some("az-2"));
+        assert_eq!(tagged.metadata.region, None);
+
+        // 未配置 region / zone 的实例不写 Meta 字段。
+        let bare = ServiceInstance::new(
+            "access-gateway",
+            "gateway-c",
+            "127.0.0.1:60052".parse().unwrap(),
+        );
+        assert!(instance_meta(&bare).is_empty());
+    }
+}

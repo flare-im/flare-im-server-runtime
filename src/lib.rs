@@ -6,18 +6,20 @@
 //! HTTP/gRPC helpers, service discovery, event buses, message queues,
 //! authentication, KV abstractions, and telemetry setup.
 //!
-//! # Crate Layout
+//! # Modules
 //!
-//! - [`flare_im_server_runtime_base`] provides context, errors, configuration, IDs, and
-//!   shared service types.
-//! - [`flare_im_server_runtime_lifecycle`] provides service lifecycle, task orchestration,
-//!   health checks, shutdown signals, and state tracking.
-//! - [`flare_im_server_runtime_infra`] provides KV, authentication, metrics, and telemetry
-//!   helpers.
-//! - [`flare_im_server_runtime_transport`] provides HTTP, gRPC, service discovery, and
-//!   transport middleware.
-//! - [`flare_im_server_runtime_messaging`] provides event-bus, topic-bus, NATS, and Kafka
-//!   primitives.
+//! - [`base`] provides context, errors, IDs, and shared service types.
+//! - [`config`] loads the layered configuration tree (D21).
+//! - [`lifecycle`] provides service lifecycle, task orchestration, health checks,
+//!   shutdown signals, and state tracking.
+//! - [`infra`] provides KV, authentication, metrics, and telemetry helpers.
+//! - [`transport`] provides HTTP, gRPC, service discovery, and transport middleware.
+//! - [`messaging`] provides event-bus, topic-bus, NATS, and Kafka primitives.
+//! - `gateway` (feature `gateway`) provides descriptor-driven HTTP gateways and
+//!   signed gRPC admission.
+//!
+//! The root also re-exports the items most services use, such as [`FlareError`],
+//! [`Context`] and [`ServiceRuntime`].
 //!
 //! # Feature Flags
 //!
@@ -28,42 +30,40 @@
 //! - `discovery`: service discovery and service clients.
 //! - `nats` / `kafka`: MQ integrations.
 //! - `kv`, `auth`, `telemetry`: infrastructure adapters.
-//! - `proto`: optional bridge to `flare-im-core-protocol-grpc-types` structured payloads.
+//! - `proto`: optional bridge to `flare-im-core-protocol` structured payloads.
 //! - `full`: all public capabilities.
 
-// Re-export all lower-level crates.
-pub use flare_im_server_runtime_base;
-pub use flare_im_server_runtime_infra;
-pub use flare_im_server_runtime_lifecycle;
-pub use flare_im_server_runtime_messaging;
-pub use flare_im_server_runtime_transport;
+pub mod base;
+pub mod config;
+#[cfg(feature = "gateway")]
+pub mod gateway;
+pub mod infra;
+pub mod lifecycle;
+pub mod messaging;
+pub mod transport;
 
 // Common module re-exports.
-pub use flare_im_server_runtime_base::context;
-pub use flare_im_server_runtime_base::error;
-/// Configuration loading (D21): the shared config tree.
-pub use flare_im_server_runtime_config as config;
+pub use base::context;
+pub use base::error;
 
-pub use flare_im_server_runtime_base::context_mapping;
+pub use base::context_mapping;
 
 // Error types and macros.
-pub use flare_im_server_runtime_base::error::{ErrorCode, FlareError};
+pub use base::error::{ErrorCode, FlareError};
 
-// Error macros.
-pub use flare_im_server_runtime_base::{flare_err, flare_err_details};
 
 // Context type.
-pub use flare_im_server_runtime_base::context::Context;
+pub use base::context::Context;
 
 // gRPC request context extraction.
 #[cfg(feature = "grpc")]
-pub use flare_im_server_runtime_transport::grpc::metadata_context::{
+pub use transport::grpc::metadata_context::{
     extract_ctx_from_request_opt, require_ctx_from_request,
 };
 
 // gRPC client helpers.
 #[cfg(feature = "grpc")]
-pub use flare_im_server_runtime_transport::grpc::client::{
+pub use transport::grpc::client::{
     ClientContextConfig, ClientContextInterceptor, SignedContextInterceptor,
     context_interceptor_with_app, context_interceptor_with_app_and_user,
     default_context_interceptor, forward_signed_context, request_with_context,
@@ -72,7 +72,7 @@ pub use flare_im_server_runtime_transport::grpc::client::{
 
 // gRPC middleware helpers.
 #[cfg(feature = "grpc")]
-pub use flare_im_server_runtime_transport::grpc::middleware::{
+pub use transport::grpc::middleware::{
     ContextLayer, ContextService, SignedContextLayer, SignedContextService, SignedIdentityLayer,
     SignedIdentityService, VerifiedContext, extract_actor_id, extract_app_id, extract_context,
     extract_request_id, extract_user_id, get_context, require_actor_id, require_app_id,
@@ -82,77 +82,77 @@ pub use flare_im_server_runtime_transport::grpc::middleware::{
 
 // Transport modules.
 #[cfg(feature = "http")]
-pub use flare_im_server_runtime_transport::http;
+pub use transport::http;
 
 #[cfg(feature = "grpc")]
-pub use flare_im_server_runtime_transport::grpc;
+pub use transport::grpc;
 
 #[cfg(feature = "discovery")]
-pub use flare_im_server_runtime_transport::discovery;
+pub use transport::discovery;
 
 // Service discovery types.
 #[cfg(feature = "discovery")]
-pub use flare_im_server_runtime_transport::discovery::{
+pub use transport::discovery::{
     DiscoveryFactory, LoadBalanceStrategy, ServiceDiscover,
 };
 
 // Messaging layer.
-pub use flare_im_server_runtime_messaging::eventbus;
-pub use flare_im_server_runtime_messaging::mq;
+pub use messaging::eventbus;
+pub use messaging::mq;
 
 // NATS JetStream support.
 #[cfg(feature = "nats")]
-pub use flare_im_server_runtime_messaging::mq::nats;
+pub use messaging::mq::nats;
 
 // Common event-bus types.
-pub use flare_im_server_runtime_messaging::eventbus::{
+pub use messaging::eventbus::{
     DEFAULT_TOPIC_BROADCAST_CAPACITY, EVENT_ENVELOPE_CONTENT_TYPE, EventBus, EventEnvelope,
     EventSubscriber, HEADER_CONTENT_TYPE, InMemoryEventBus, InMemoryTopicEventBus, MqEventHandler,
     MqTopicEventBus, TopicBroadcast, TopicEventBus, register_event_handler, run_event_consumer,
 };
 
 // Infrastructure modules.
-pub use flare_im_server_runtime_infra::auth;
-pub use flare_im_server_runtime_infra::kv;
+pub use infra::auth;
+pub use infra::kv;
 #[cfg(feature = "postgres")]
-pub use flare_im_server_runtime_infra::storage;
-pub use flare_im_server_runtime_infra::telemetry;
+pub use infra::storage;
+pub use infra::telemetry;
 
 // Authentication types.
-pub use flare_im_server_runtime_infra::auth::{
+pub use infra::auth::{
     AuthError, AuthenticatedPrincipal, CompositeTokenValidator, KeySet, SignedActorType,
     SignedContextClaims, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
     TokenClaims, TokenService, TokenValidationRequest, TokenValidator, TrustedIssuer,
 };
 
 // KV storage types.
-pub use flare_im_server_runtime_infra::kv::{KvBackend, KvStore};
+pub use infra::kv::{KvBackend, KvStore};
 
 // Common telemetry types.
-pub use flare_im_server_runtime_infra::telemetry::{
+pub use infra::telemetry::{
     LogFormat, LoggingSubscriberOptions, OtlpTracingOptions, UnknownLogFormat, init_fmt_subscriber,
     init_tracing_subscriber, shutdown_tracing,
 };
 
 // Runtime types.
-pub use flare_im_server_runtime_lifecycle::ServiceRuntime;
-pub use flare_im_server_runtime_lifecycle::config as runtime_config;
-pub use flare_im_server_runtime_lifecycle::task;
+pub use lifecycle::ServiceRuntime;
+pub use lifecycle::config as runtime_config;
+pub use lifecycle::task;
 
 // Runtime module.
-pub use flare_im_server_runtime_lifecycle as runtime;
+pub use lifecycle as runtime;
 
 // Service discovery client.
 #[cfg(feature = "discovery")]
-pub use flare_im_server_runtime_transport::discovery::ServiceClient;
+pub use transport::discovery::ServiceClient;
 
 // Middleware module.
 #[cfg(all(feature = "http", not(feature = "grpc")))]
-pub use flare_im_server_runtime_transport::http::middleware;
+pub use transport::http::middleware;
 
 #[cfg(all(feature = "grpc", not(feature = "http")))]
 pub mod middleware {
-    pub use flare_im_server_runtime_transport::grpc::middleware::{
+    pub use crate::transport::grpc::middleware::{
         ContextLayer, ContextService, SignedContextLayer, SignedContextService,
         SignedIdentityLayer, SignedIdentityService, VerifiedContext, extract_actor_id,
         extract_app_id, extract_context, extract_request_id, extract_user_id, get_context,
@@ -163,9 +163,9 @@ pub mod middleware {
 #[cfg(all(feature = "http", feature = "grpc"))]
 pub mod middleware {
     // HTTP middleware.
-    pub use flare_im_server_runtime_transport::http::middleware::*;
+    pub use crate::transport::http::middleware::*;
     // gRPC middleware.
-    pub use flare_im_server_runtime_transport::grpc::middleware::{
+    pub use crate::transport::grpc::middleware::{
         ContextLayer, ContextService, SignedContextLayer, SignedContextService,
         SignedIdentityLayer, SignedIdentityService, VerifiedContext, extract_actor_id,
         extract_app_id, extract_context, extract_request_id, extract_user_id, get_context,
@@ -176,7 +176,7 @@ pub mod middleware {
 // gRPC client module.
 #[cfg(feature = "grpc")]
 pub mod client {
-    pub use flare_im_server_runtime_transport::grpc::client::{
+    pub use crate::transport::grpc::client::{
         ClientContextConfig, ClientContextInterceptor, SignedContextInterceptor,
         context_interceptor_with_app, context_interceptor_with_app_and_user,
         default_context_interceptor, forward_signed_context, request_with_context,
@@ -187,5 +187,5 @@ pub mod client {
 // Discovery client module.
 #[cfg(feature = "discovery")]
 pub mod discovery_client {
-    pub use flare_im_server_runtime_transport::discovery::ServiceClient;
+    pub use crate::transport::discovery::ServiceClient;
 }
