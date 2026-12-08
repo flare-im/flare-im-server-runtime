@@ -4,8 +4,8 @@
 
 use std::collections::HashMap;
 
-use async_trait::async_trait;
 use crate::base::error::{ErrorBuilder, ErrorCode, FlareError};
+use async_trait::async_trait;
 
 /// 生产者 Trait
 #[async_trait]

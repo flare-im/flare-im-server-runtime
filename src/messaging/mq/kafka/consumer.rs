@@ -10,7 +10,9 @@ use rdkafka::{Offset, TopicPartitionList};
 use super::super::process_ack_metrics::record_process_ack;
 use super::config::KafkaConsumerConfig;
 use crate::messaging::mq::consumer::dispatcher::Dispatcher;
-use crate::messaging::mq::consumer::failure::{ConsumerFailurePublishers, retry_count_from_headers};
+use crate::messaging::mq::consumer::failure::{
+    ConsumerFailurePublishers, retry_count_from_headers,
+};
 use crate::messaging::mq::consumer::{
     ConsumerConfig, ConsumerError, ConsumerRuntimeTask, ContentType, Message, MessageAck,
     MessageContext, MessageFetcher, MqConsumerTask,

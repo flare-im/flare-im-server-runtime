@@ -17,7 +17,9 @@ use super::config::{
     NatsConsumerConfig, NatsProducerConfig, NatsStreamSpec, resolve_subject_stream,
 };
 use crate::messaging::mq::consumer::dispatcher::Dispatcher;
-use crate::messaging::mq::consumer::failure::{ConsumerFailurePublishers, retry_count_from_headers};
+use crate::messaging::mq::consumer::failure::{
+    ConsumerFailurePublishers, retry_count_from_headers,
+};
 use crate::messaging::mq::consumer::{
     ConsumerConfig, ConsumerError, ConsumerRuntimeTask, ContentType, Message, MessageAck,
     MessageContext, MessageFetcher, MqConsumerTask,
@@ -397,11 +399,12 @@ where
     let producer = super::producer::NatsProducer::new(&dlq_producer_config)
         .await
         .map_err(|e| ConsumerError::Configuration(format!("build DLQ producer: {e}")))?;
-    let dead_letter: Arc<dyn crate::messaging::mq::consumer::DeadLetterPublisher> =
-        Arc::new(crate::messaging::mq::consumer::ProducerDeadLetterPublisher::new(
+    let dead_letter: Arc<dyn crate::messaging::mq::consumer::DeadLetterPublisher> = Arc::new(
+        crate::messaging::mq::consumer::ProducerDeadLetterPublisher::new(
             Arc::new(producer),
             crate::messaging::mq::consumer::FailureTopic::fixed(dlq_subject),
-        ));
+        ),
+    );
     let failure_publishers = ConsumerFailurePublishers {
         retry: None,
         dead_letter: Some(dead_letter),
@@ -838,8 +841,10 @@ impl NatsConsumerRuntime {
         tracing::info!(subjects = ?topics, "Starting NATS JetStream consumer");
 
         let fetcher = NatsMessageFetcher::new(&nats_config, topics).await?;
-        let runtime =
-            crate::messaging::mq::consumer::ConsumerRuntime::new(self.config.clone(), self.dispatcher.clone());
+        let runtime = crate::messaging::mq::consumer::ConsumerRuntime::new(
+            self.config.clone(),
+            self.dispatcher.clone(),
+        );
 
         let mut fetcher = fetcher;
         runtime.run(&mut fetcher).await
@@ -878,7 +883,8 @@ impl NatsConsumerBuilder {
     where
         H: crate::messaging::mq::consumer::MessageHandler + 'static,
     {
-        let handler_arc: Arc<dyn crate::messaging::mq::consumer::MessageHandler> = Arc::new(handler);
+        let handler_arc: Arc<dyn crate::messaging::mq::consumer::MessageHandler> =
+            Arc::new(handler);
 
         for subject in subjects {
             self.dispatcher.register(subject, handler_arc.clone())?;

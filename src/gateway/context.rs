@@ -6,11 +6,6 @@ use std::{
     task::{Context, Poll},
 };
 
-use axum::body::to_bytes;
-use flare_im_core_protocol_grpc::flare::gateway::v1::{
-    Route,
-    route::{Audience, Auth, Requirement, Scope},
-};
 use crate::base::context::Ctx;
 use crate::infra::auth::{
     SignedActorType, SignedContextClaims, SignedContextIdentity, SignedContextSigner,
@@ -18,6 +13,11 @@ use crate::infra::auth::{
 };
 use crate::transport::grpc::middleware::signed_context::{
     SIGNED_CONTEXT_HEADER, VerifiedContext, verify_signed_context_metadata,
+};
+use axum::body::to_bytes;
+use flare_im_core_protocol_grpc::flare::gateway::v1::{
+    Route,
+    route::{Audience, Auth, Requirement, Scope},
 };
 use http::{HeaderName, Request, Response};
 use prost_reflect::DynamicMessage;
@@ -29,9 +29,7 @@ use crate::gateway::{
     routes::{Binding, Routes, string_at},
 };
 
-pub use crate::infra::auth::{
-    INTERNAL_CONTEXT_TTL_SECS, TOKEN_USE_INTERNAL_CONTEXT,
-};
+pub use crate::infra::auth::{INTERNAL_CONTEXT_TTL_SECS, TOKEN_USE_INTERNAL_CONTEXT};
 
 pub(crate) fn validate_scope(
     policy: &Route,

@@ -51,7 +51,6 @@ pub use base::context_mapping;
 // Error types and macros.
 pub use base::error::{ErrorCode, FlareError};
 
-
 // Context type.
 pub use base::context::Context;
 
@@ -92,9 +91,7 @@ pub use transport::discovery;
 
 // Service discovery types.
 #[cfg(feature = "discovery")]
-pub use transport::discovery::{
-    DiscoveryFactory, LoadBalanceStrategy, ServiceDiscover,
-};
+pub use transport::discovery::{DiscoveryFactory, LoadBalanceStrategy, ServiceDiscover};
 
 // Messaging layer.
 pub use messaging::eventbus;

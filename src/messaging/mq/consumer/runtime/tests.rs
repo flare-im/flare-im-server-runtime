@@ -1,6 +1,6 @@
 use super::*;
-use crate::messaging::mq::consumer::types::{ContentType, MessageAck, MessageContext};
 use crate::base::context::Context;
+use crate::messaging::mq::consumer::types::{ContentType, MessageAck, MessageContext};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::{sync::Notify, time::timeout};

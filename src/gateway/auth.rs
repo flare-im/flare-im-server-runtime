@@ -3,13 +3,6 @@ use std::{
     net::IpAddr,
 };
 
-use anyhow::{Result, ensure};
-use async_trait::async_trait;
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use flare_im_core_protocol_grpc::flare::gateway::v1::{
-    Route,
-    route::{Audience, Scope},
-};
 use crate::infra::auth::{
     KeySet, SignedActorType, SignedContextIdentity, SignedContextVerifier, TokenClaims,
     TokenService,
@@ -18,10 +11,19 @@ use crate::infra::auth::{
     token::public_key_fingerprint,
     trusted_proxy::TrustedProxyChain,
 };
+use anyhow::{Result, ensure};
+use async_trait::async_trait;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use flare_im_core_protocol_grpc::flare::gateway::v1::{
+    Route,
+    route::{Audience, Scope},
+};
 use http::{HeaderMap, Method, StatusCode};
 use prost_reflect::DynamicMessage;
 
-use crate::gateway::{context::validate_scope, errors::GatewayError, routes::Binding, snapshot::Snapshot};
+use crate::gateway::{
+    context::validate_scope, errors::GatewayError, routes::Binding, snapshot::Snapshot,
+};
 
 pub struct AuthRequest<'a> {
     pub options: &'a Route,

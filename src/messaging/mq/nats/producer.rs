@@ -226,11 +226,7 @@ impl NatsProducer {
     }
 
     /// 添加 Context 到 NATS 消息头
-    fn add_context_to_headers(
-        &self,
-        headers: &mut HeaderMap,
-        ctx: &crate::base::context::Ctx,
-    ) {
+    fn add_context_to_headers(&self, headers: &mut HeaderMap, ctx: &crate::base::context::Ctx) {
         use crate::base::context::keys;
 
         // Trace ID

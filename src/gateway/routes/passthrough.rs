@@ -5,6 +5,9 @@ use std::{
     time::Duration,
 };
 
+use crate::infra::auth::{
+    SignedActorType, SignedContextIdentity, SignedContextSigner, circuit_breaker::Outcome,
+};
 use anyhow::{Result, ensure};
 use async_trait::async_trait;
 use axum::{
@@ -13,9 +16,6 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use flare_im_core_protocol_grpc::flare::gateway::v1::route::Audience;
-use crate::infra::auth::{
-    SignedActorType, SignedContextIdentity, SignedContextSigner, circuit_breaker::Outcome,
-};
 use http::{
     HeaderMap, HeaderName, HeaderValue, Method, StatusCode,
     header::{AUTHORIZATION, CONNECTION},

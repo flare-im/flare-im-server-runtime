@@ -11,7 +11,9 @@ use crate::lifecycle::config::RuntimeConfig;
 use crate::lifecycle::error::HealthError;
 use crate::lifecycle::health::{HealthCheck, HealthChecker};
 use crate::lifecycle::registry::ServiceRegistry;
-use crate::lifecycle::signal::{CompositeSignal, CtrlCSignal, ShutdownSignal, UnixSignal, UnixSignalKind};
+use crate::lifecycle::signal::{
+    CompositeSignal, CtrlCSignal, ShutdownSignal, UnixSignal, UnixSignalKind,
+};
 use crate::lifecycle::state::StateTracker;
 use crate::lifecycle::task::{SpawnTask, Task, TaskSupervisor};
 use anyhow::Result;

@@ -90,11 +90,11 @@ mod tests {
 
     #[test]
     fn only_a_verified_context_forwards_a_token() {
-        use ed25519_dalek::SigningKey;
-        use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
         use crate::infra::auth::{
             SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
         };
+        use ed25519_dalek::SigningKey;
+        use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 
         use crate::transport::grpc::middleware::signed_context::verify_signed_context_metadata;
 

@@ -1,9 +1,9 @@
+use crate::transport::http::response::ApiResponse;
 use axum::{
     Json,
     response::{IntoResponse, Response},
 };
 use flare_im_core_protocol_grpc::google::rpc::{ErrorInfo, Status as RpcStatus};
-use crate::transport::http::response::ApiResponse;
 use http::StatusCode;
 use prost::Message;
 use serde::Serialize;
@@ -167,15 +167,13 @@ impl GatewayError {
             })
             .and_then(|detail| ErrorInfo::decode(detail.value.as_slice()).ok())
             .or_else(|| {
-                crate::base::error::grpc::decode_error_detail(&status).map(
-                    |detail| ErrorInfo {
-                        reason: detail.reason,
-                        metadata: [("http_status".into(), detail.code.to_string())]
-                            .into_iter()
-                            .collect(),
-                        ..Default::default()
-                    },
-                )
+                crate::base::error::grpc::decode_error_detail(&status).map(|detail| ErrorInfo {
+                    reason: detail.reason,
+                    metadata: [("http_status".into(), detail.code.to_string())]
+                        .into_iter()
+                        .collect(),
+                    ..Default::default()
+                })
             });
         let retryable = info
             .as_ref()

@@ -8,9 +8,7 @@ use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll};
 
 use crate::base::context::{ActorContext, ActorType, Context, Ctx};
-use crate::infra::auth::{
-    SignedActorType, SignedContextClaims, SignedContextVerifier,
-};
+use crate::infra::auth::{SignedActorType, SignedContextClaims, SignedContextVerifier};
 use http::{Request as HttpRequest, Response as HttpResponse};
 use tonic::Status;
 use tonic::body::Body;
@@ -323,11 +321,9 @@ mod tests {
     use std::future::{Ready, ready};
     use std::sync::{Arc, Mutex};
 
+    use crate::infra::auth::{SignedContextIdentity, SignedContextSigner, SignedContextVerifier};
     use ed25519_dalek::SigningKey;
     use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use crate::infra::auth::{
-        SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
-    };
     use tonic::Request;
 
     use super::*;

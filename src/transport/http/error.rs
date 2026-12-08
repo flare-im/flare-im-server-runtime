@@ -1,9 +1,9 @@
+use crate::base::error::{ErrorBuilder, ErrorCode, FlareError};
 use axum::{
     Json,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use crate::base::error::{ErrorBuilder, ErrorCode, FlareError};
 use thiserror::Error;
 
 use super::response::ApiResponse;

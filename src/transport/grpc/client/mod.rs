@@ -35,7 +35,9 @@ pub mod interceptor;
 pub mod signed_context;
 
 // 从 metadata_context 导入编解码功能
-pub use crate::transport::grpc::metadata_context::{decode_context_from_metadata, encode_context_to_metadata};
+pub use crate::transport::grpc::metadata_context::{
+    decode_context_from_metadata, encode_context_to_metadata,
+};
 
 // 拦截器
 pub use interceptor::{
@@ -109,10 +111,7 @@ impl ClientBuilder {
 
     pub async fn build(self) -> Result<Channel> {
         let mut endpoint = Endpoint::from_shared(self.config.address.clone()).map_err(|e| {
-            crate::base::error::FlareError::connection_failed(format!(
-                "Invalid address: {}",
-                e
-            ))
+            crate::base::error::FlareError::connection_failed(format!("Invalid address: {}", e))
         })?;
 
         endpoint = endpoint
@@ -120,10 +119,7 @@ impl ClientBuilder {
             .timeout(self.config.timeout);
 
         let channel = endpoint.connect().await.map_err(|e| {
-            crate::base::error::FlareError::connection_failed(format!(
-                "Failed to connect: {}",
-                e
-            ))
+            crate::base::error::FlareError::connection_failed(format!("Failed to connect: {}", e))
         })?;
 
         Ok(channel)

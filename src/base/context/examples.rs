@@ -2,10 +2,10 @@
 //!
 //! 展示如何在 IM / SDK / 后端服务中使用 Context 系统。
 
-use std::time::Duration;
-use tokio::time::sleep;
 use crate::base::context::{Context, ContextExt};
 use anyhow::Result;
+use std::time::Duration;
+use tokio::time::sleep;
 
 /// 示例 1: 基本的 Context 使用
 ///
@@ -25,7 +25,7 @@ pub async fn example_basic_usage() -> Result<()> {
 
     // 创建带超时的子 Context
     let timeout_ctx = root_ctx.with_timeout(Duration::from_secs(5));
-    
+
     // 检查是否已取消
     if timeout_ctx.is_cancelled() {
         return Err(anyhow::anyhow!("Context already cancelled"));
@@ -61,7 +61,7 @@ async fn process_message(ctx: &Context, content: &str) -> Result<String> {
 
     // 调用下游服务
     let result = send_to_storage(ctx, content).await?;
-    
+
     // 再次检查取消状态
     ctx.check_cancelled()?;
 
@@ -204,12 +204,7 @@ impl MessageService {
     }
 
     /// 发送到网关
-    async fn send_to_gateway(
-        &self,
-        ctx: &Context,
-        gateway: &str,
-        content: &str,
-    ) -> Result<String> {
+    async fn send_to_gateway(&self, ctx: &Context, gateway: &str, content: &str) -> Result<String> {
         ctx.check_cancelled()?;
 
         // 模拟网络请求
@@ -265,5 +260,3 @@ mod tests {
         println!("Message ID: {}", result.unwrap());
     }
 }
-
-

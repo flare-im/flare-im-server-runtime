@@ -1,4 +1,5 @@
 //! Narrow internal route; Edge public servers MUST deny /internal/**.
+use crate::infra::ops::{Refusal, RuntimeProbe};
 use axum::{
     Json, Router,
     extract::{Request, State},
@@ -6,7 +7,6 @@ use axum::{
     response::{IntoResponse, Response},
     routing::any,
 };
-use crate::infra::ops::{Refusal, RuntimeProbe};
 use std::sync::Arc;
 
 #[derive(Clone)]

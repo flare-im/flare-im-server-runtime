@@ -11,7 +11,9 @@ use crate::config::args::ConfigArgs;
 use crate::config::problem::{ConfigError, Problem, Problems, from_figment, origin_of};
 use crate::config::resources::{ResourceKind, ResourceRef, ResourcesShape};
 use crate::config::secret::scoped;
-use crate::config::sections::{Deployment, Observability, Registry, RegistryMode, RuntimeSections, Tier};
+use crate::config::sections::{
+    Deployment, Observability, Registry, RegistryMode, RuntimeSections, Tier,
+};
 use crate::config::sources::assemble;
 
 /// 六个固定顶层段。

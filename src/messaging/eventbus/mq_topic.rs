@@ -7,19 +7,21 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
+use crate::base::context::Ctx;
+use crate::base::error::{FlareError, Result};
 use crate::messaging::eventbus::constants::{
     EVENT_ENVELOPE_CONTENT_TYPE, EVENT_ENVELOPE_PROTO_CONTENT_TYPE, HEADER_CONTENT_TYPE,
 };
 use crate::messaging::eventbus::envelope::EventEnvelope;
-use crate::messaging::eventbus::event_bus::{EventBus, EventHandler, EventPublisher, EventSubscriber};
+use crate::messaging::eventbus::event_bus::{
+    EventBus, EventHandler, EventPublisher, EventSubscriber,
+};
 use crate::messaging::mq::consumer::dispatcher::Dispatcher;
 use crate::messaging::mq::consumer::{
     ConsumerConfig, ConsumerError, ConsumerRuntime, ContentType, Message, MessageFetcher,
     MessageHandler, MessageResult, TopicDispatcher,
 };
 use crate::messaging::mq::producer::Producer;
-use crate::base::context::Ctx;
-use crate::base::error::{FlareError, Result};
 use tracing::debug;
 
 // =============================================================================

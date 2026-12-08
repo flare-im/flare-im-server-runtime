@@ -7,7 +7,9 @@
 async fn example_quick_start() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // 一个进程一个 Consul 句柄，注册和发现共用。
     let consul = crate::transport::discovery::ConsulAgent::new();
-    use crate::transport::discovery::{BackendType, DiscoveryFactory, InstanceMetadata, ServiceInstance};
+    use crate::transport::discovery::{
+        BackendType, DiscoveryFactory, InstanceMetadata, ServiceInstance,
+    };
     use std::collections::HashMap;
     use std::net::SocketAddr;
 
@@ -133,7 +135,9 @@ async fn example_service_registration() -> Result<(), Box<dyn std::error::Error 
 async fn example_etcd_discovery() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // 一个进程一个 Consul 句柄，注册和发现共用。
     let consul = crate::transport::discovery::ConsulAgent::new();
-    use crate::transport::discovery::{BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy};
+    use crate::transport::discovery::{
+        BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy,
+    };
     use serde_json::json;
     use std::collections::HashMap;
 
@@ -177,7 +181,9 @@ async fn example_etcd_discovery() -> Result<(), Box<dyn std::error::Error + Send
 async fn example_consul_discovery() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // 一个进程一个 Consul 句柄，注册和发现共用。
     let consul = crate::transport::discovery::ConsulAgent::new();
-    use crate::transport::discovery::{BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy};
+    use crate::transport::discovery::{
+        BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy,
+    };
     use serde_json::json;
     use std::collections::HashMap;
 
@@ -212,7 +218,9 @@ async fn example_consul_discovery() -> Result<(), Box<dyn std::error::Error + Se
 async fn example_dns_discovery() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // 一个进程一个 Consul 句柄，注册和发现共用。
     let consul = crate::transport::discovery::ConsulAgent::new();
-    use crate::transport::discovery::{BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy};
+    use crate::transport::discovery::{
+        BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy,
+    };
     use serde_json::json;
     use std::collections::HashMap;
     use std::net::SocketAddr;
@@ -255,7 +263,9 @@ async fn example_dns_discovery() -> Result<(), Box<dyn std::error::Error + Send 
 async fn example_tonic_integration() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // 一个进程一个 Consul 句柄，注册和发现共用。
     let consul = crate::transport::discovery::ConsulAgent::new();
-    use crate::transport::discovery::{BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy};
+    use crate::transport::discovery::{
+        BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy,
+    };
     use serde_json::json;
     use std::collections::HashMap;
 
@@ -338,7 +348,9 @@ async fn example_tonic_integration() -> Result<(), Box<dyn std::error::Error + S
 async fn example_health_check() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // 一个进程一个 Consul 句柄，注册和发现共用。
     let consul = crate::transport::discovery::ConsulAgent::new();
-    use crate::transport::discovery::{BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy};
+    use crate::transport::discovery::{
+        BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy,
+    };
     use serde_json::json;
     use std::collections::HashMap;
 
@@ -394,7 +406,9 @@ async fn example_health_check() -> Result<(), Box<dyn std::error::Error + Send +
 async fn example_batch_concurrent_calls() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // 一个进程一个 Consul 句柄，注册和发现共用。
     let consul = crate::transport::discovery::ConsulAgent::new();
-    use crate::transport::discovery::{BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy};
+    use crate::transport::discovery::{
+        BackendType, DiscoveryConfig, DiscoveryFactory, LoadBalanceStrategy,
+    };
     use futures::future;
     use serde_json::json;
     use std::collections::HashMap;

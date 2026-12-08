@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
+use crate::infra::kv::{KvBackend, KvEntry, KvError};
 use crate::transport::discovery::{DiscoveryBackend, DiscoveryConfig, ServiceInstance};
 use base64::Engine;
-use crate::infra::kv::{KvBackend, KvEntry, KvError};
 
 struct DiscoverCacheEntry {
     instances: Vec<ServiceInstance>,

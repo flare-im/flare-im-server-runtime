@@ -450,9 +450,9 @@ fn content_type_header(content_type: &ContentType) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::base::context::Context;
     use crate::messaging::mq::consumer::types::{Message, MessageContext};
     use crate::messaging::mq::producer::{ProducerError, ProducerMessage};
-    use crate::base::context::Context;
     use std::sync::Mutex;
 
     #[derive(Default)]
