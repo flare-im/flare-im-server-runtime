@@ -98,23 +98,36 @@ impl GatewayError {
         reason: impl Into<String>,
         public_message: &str,
     ) -> Status {
+        Self::rpc_http_status_with_retry(http, reason, public_message, None)
+    }
+
+    /// Construct an HTTP failure with an explicit retry policy at the service boundary.
+    pub fn rpc_http_status_with_retry(
+        http: StatusCode,
+        reason: impl Into<String>,
+        public_message: &str,
+        retryable: Option<bool>,
+    ) -> Status {
         let code = match http {
+            StatusCode::BAD_REQUEST => Code::InvalidArgument,
+            StatusCode::UNAUTHORIZED => Code::Unauthenticated,
+            StatusCode::PAYLOAD_TOO_LARGE => Code::ResourceExhausted,
             StatusCode::UNPROCESSABLE_ENTITY => Code::FailedPrecondition,
             StatusCode::BAD_GATEWAY => Code::Unavailable,
             StatusCode::NOT_FOUND => Code::NotFound,
             StatusCode::CONFLICT => Code::Aborted,
             StatusCode::TOO_MANY_REQUESTS => Code::ResourceExhausted,
             StatusCode::SERVICE_UNAVAILABLE => Code::Unavailable,
+            _ if http.is_server_error() => Code::Internal,
             _ => Code::PermissionDenied,
         };
-        Self::rpc_status_with_metadata(
-            code,
-            reason.into(),
-            public_message,
-            [("http_status".into(), http.as_u16().to_string())]
-                .into_iter()
-                .collect(),
-        )
+        let mut metadata = [("http_status".into(), http.as_u16().to_string())]
+            .into_iter()
+            .collect::<std::collections::HashMap<_, _>>();
+        if let Some(retryable) = retryable {
+            metadata.insert("retryable".into(), retryable.to_string());
+        }
+        Self::rpc_status_with_metadata(code, reason.into(), public_message, metadata)
     }
 
     fn rpc_status_with_metadata(
@@ -156,7 +169,7 @@ impl GatewayError {
             Code::Unauthenticated => (StatusCode::UNAUTHORIZED, "UNAUTHENTICATED"),
             _ => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL"),
         };
-        let info = RpcStatus::decode(status.details())
+        let gateway_info = RpcStatus::decode(status.details())
             .ok()
             .filter(|details| details.code == status.code() as i32)
             .and_then(|details| {
@@ -165,41 +178,44 @@ impl GatewayError {
                     .into_iter()
                     .find(|detail| detail.type_url == ERROR_INFO)
             })
-            .and_then(|detail| ErrorInfo::decode(detail.value.as_slice()).ok())
-            .or_else(|| {
-                crate::base::error::grpc::decode_error_detail(&status).map(|detail| ErrorInfo {
-                    reason: detail.reason,
-                    metadata: [("http_status".into(), detail.code.to_string())]
-                        .into_iter()
-                        .collect(),
-                    ..Default::default()
-                })
-            });
+            .and_then(|detail| ErrorInfo::decode(detail.value.as_slice()).ok());
+        let http_override = gateway_info
+            .as_ref()
+            .and_then(|info| info.metadata.get("http_status"))
+            .and_then(|code| code.parse::<StatusCode>().ok())
+            .filter(|code| code.is_client_error() || code.is_server_error());
+        let (info, http) = if let Some(info) = gateway_info {
+            (Some(info), http_override.unwrap_or(http))
+        } else if let Some(detail) = crate::base::error::grpc::decode_error_detail(&status) {
+            let http = match (status.code(), detail.code) {
+                (Code::FailedPrecondition, 422) => StatusCode::UNPROCESSABLE_ENTITY,
+                (Code::Unavailable, 502) => StatusCode::BAD_GATEWAY,
+                _ => http,
+            };
+            let info = ErrorInfo {
+                reason: detail.reason,
+                ..Default::default()
+            };
+            (Some(info), http)
+        } else {
+            (None, http)
+        };
         let retryable = info
             .as_ref()
             .and_then(|info| info.metadata.get("retryable"))
             .and_then(|value| value.parse::<bool>().ok());
-        let http = match (
-            status.code(),
-            info.as_ref()
-                .and_then(|info| info.metadata.get("http_status"))
-                .map(String::as_str),
-        ) {
-            (Code::FailedPrecondition, Some("422")) => StatusCode::UNPROCESSABLE_ENTITY,
-            (Code::Unavailable, Some("502")) => StatusCode::BAD_GATEWAY,
-            _ => http,
-        };
         let localized = if http.is_client_error() {
             info.as_ref().and_then(localized_fault)
         } else {
             None
         };
         let reason = info.map(|info| info.reason).filter(|reason| {
-            !reason.is_empty()
+            (!reason.is_empty()
                 && reason.len() <= 63
                 && reason
                     .bytes()
-                    .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+                    .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_'))
+                || (http_override.is_some() && valid_namespaced_reason(reason))
         });
         let message = if let Some(fault) = &localized {
             fault.message_key.as_str()
@@ -213,6 +229,19 @@ impl GatewayError {
         error.localized = localized.map(Box::new);
         error
     }
+}
+
+fn valid_namespaced_reason(reason: &str) -> bool {
+    reason.len() <= 192
+        && reason.contains('.')
+        && reason.split('.').all(|segment| {
+            !segment.is_empty()
+                && segment.bytes().all(|byte| {
+                    byte.is_ascii_lowercase()
+                        || byte.is_ascii_digit()
+                        || matches!(byte, b'_' | b'-')
+                })
+        })
 }
 
 fn valid_message_key(value: &str) -> bool {
@@ -246,6 +275,8 @@ struct GatewayErrorEnvelope {
     response: ApiResponse<()>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<LocalizedFault>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retryable: Option<bool>,
 }
 
 impl IntoResponse for GatewayError {
@@ -271,6 +302,7 @@ impl IntoResponse for GatewayError {
                 self.message,
             ),
             error: self.localized.map(|fault| *fault),
+            retryable: self.retryable,
         };
         let mut response = (self.status, Json(envelope)).into_response();
         if let Some(seconds) = retry_after {

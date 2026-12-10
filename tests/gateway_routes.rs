@@ -483,6 +483,156 @@ async fn http(
     )
 }
 
+#[test]
+fn gateway_preserves_http_status_in_structured_service_errors() {
+    use flare_im_server_runtime::error::{ErrorBuilder, ErrorCode, grpc::with_code};
+
+    for (code, grpc, http) in [
+        (
+            ErrorCode::HttpUnprocessableEntity,
+            tonic::Code::FailedPrecondition,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            ErrorCode::HttpBadGateway,
+            tonic::Code::Unavailable,
+            StatusCode::BAD_GATEWAY,
+        ),
+    ] {
+        let error = ErrorBuilder::new(code, "SERVICE_REFUSED").build_error();
+        let error = GatewayError::from_rpc(with_code(error.into(), grpc));
+        assert_eq!(error.status, http);
+        assert_eq!(error.reason, "SERVICE_REFUSED");
+    }
+}
+
+#[tokio::test]
+async fn capability_dispatch_gateway_admits_one_mib_and_preserves_declared_errors() {
+    use flare_im_core_protocol_grpc::{
+        FILE_DESCRIPTOR_SET,
+        capability::{
+            DispatchUserCapabilityRequest, DispatchUserCapabilityResponse, ListCapabilitiesRequest,
+            ListCapabilitiesResponse,
+            capability_user_service_server::{CapabilityUserService, CapabilityUserServiceServer},
+        },
+    };
+
+    struct Endpoint;
+
+    #[tonic::async_trait]
+    impl CapabilityUserService for Endpoint {
+        async fn list_capabilities(
+            &self,
+            _: tonic::Request<ListCapabilitiesRequest>,
+        ) -> Result<tonic::Response<ListCapabilitiesResponse>, Status> {
+            Err(Status::unimplemented("fixture dispatch only"))
+        }
+
+        async fn dispatch(
+            &self,
+            request: tonic::Request<DispatchUserCapabilityRequest>,
+        ) -> Result<tonic::Response<DispatchUserCapabilityResponse>, Status> {
+            let request = request.into_inner();
+            assert_eq!(request.payload.unwrap().utf8.len(), 1024 * 1024);
+            Err(GatewayError::rpc_http_status_with_retry(
+                StatusCode::GONE,
+                "plugin.example.route.closed",
+                "",
+                Some(false),
+            ))
+        }
+    }
+
+    let service = "flare.capability.v1.CapabilityUserService";
+    let routes = Routes::load(FILE_DESCRIPTOR_SET, descriptor_digest(FILE_DESCRIPTOR_SET))
+        .unwrap()
+        .for_services(&[service]);
+    let path = "/api/v1/capabilities/dispatch";
+    let (binding, _) = routes
+        .find(&[Audience::User], &http::Method::POST, path)
+        .unwrap();
+    let body_limit = usize::try_from(binding.options.max_body_bytes).unwrap();
+    assert_eq!(body_limit, 1024 * 1024 + 64 * 1024);
+
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = socket.local_addr().unwrap();
+    let server = tokio::spawn(
+        Server::builder()
+            .add_service(CapabilityUserServiceServer::new(Endpoint))
+            .serve_with_incoming(TcpListenerStream::new(socket)),
+    );
+    let channel = tonic::transport::Endpoint::from_shared(format!("http://{address}"))
+        .unwrap()
+        .connect()
+        .await
+        .unwrap();
+    let (signer, _, _) = keys(89);
+    let mut config = audience(UserFixture, signer, channel.clone());
+    config.upstreams = HashMap::from([(service.to_owned(), channel)]);
+    let queries = config.budgets.remove("reads").unwrap();
+    config.budgets.insert("queries".into(), queries);
+    config.budgets.insert(
+        "capability_commands".into(),
+        Budget::new(
+            "capability_dispatch_test",
+            BudgetConfig {
+                max_in_flight: 2,
+                requests_per_second: 10,
+                burst: 10,
+                failure_threshold: 10,
+                open_for: Duration::from_secs(1),
+            },
+        )
+        .unwrap(),
+    );
+    let router = Gateway::new(routes, HashMap::from([(Audience::User, config)]), vec![])
+        .unwrap()
+        .router();
+
+    let exact = json!({
+        "capability_id": "example.route.run",
+        "request_id": "r1",
+        "expected_app_id": "app-a",
+        "expected_user_id": "user-a",
+        "payload": "x".repeat(1024 * 1024 - 2),
+    })
+    .to_string();
+    for (body, code, reason, retryable) in [
+        (
+            exact,
+            StatusCode::GONE,
+            "plugin.example.route.closed",
+            Some(false),
+        ),
+        (
+            "x".repeat(body_limit + 1),
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "REQUEST_BODY_TOO_LARGE",
+            None,
+        ),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::post(path)
+                    .header("content-type", "application/json")
+                    .extension(ConnectInfo(
+                        "127.0.0.1:35001".parse::<SocketAddr>().unwrap(),
+                    ))
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), code);
+        let bytes = to_bytes(response.into_body(), 4096).await.unwrap();
+        let error: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(error["reason"], reason);
+        assert_eq!(error.get("retryable").and_then(Value::as_bool), retryable);
+    }
+    server.abort();
+}
+
 #[tokio::test]
 async fn descriptor_gateway_uses_one_path_for_binary_or_redirect_and_transcodes_queries() {
     let routes = routes();
