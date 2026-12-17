@@ -87,6 +87,8 @@
 
 ### 新增
 
+- 管理权限码新增 `core:push:read`（`permission::PUSH_READ`，查移动推送投递健康）与
+  `core:push:write`（`permission::PUSH_WRITE`，发测试推送），并列入 `permission::ALL`。
 - 管理路由表新增 `GET /users/{user_id}/push-traces`（`core:users:read`）：按用户与消息查询推送决策链。
 - Ed25519 令牌：`TokenService::from_ed25519_private_key`（签发端）与
   `from_ed25519_public_key`（校验端，只持公钥，任何签发调用都会失败）；

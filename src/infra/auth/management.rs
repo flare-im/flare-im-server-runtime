@@ -25,6 +25,8 @@ pub mod permission {
     pub const MEDIAS_READ: &str = "core:medias:read";
     pub const MEDIAS_WRITE: &str = "core:medias:write";
     pub const GATEWAY_READ: &str = "core:gateway:read";
+    pub const PUSH_READ: &str = "core:push:read";
+    pub const PUSH_WRITE: &str = "core:push:write";
 
     /// Every code, for catalog seeding and bundle checks.
     pub const ALL: &[&str] = &[
@@ -46,5 +48,7 @@ pub mod permission {
         MEDIAS_READ,
         MEDIAS_WRITE,
         GATEWAY_READ,
+        PUSH_READ,
+        PUSH_WRITE,
     ];
 }
