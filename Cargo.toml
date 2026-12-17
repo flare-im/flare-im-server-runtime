@@ -9,7 +9,6 @@ description = "Server-side infrastructure toolkit for Flare IM services: runtime
 keywords = ["microservices", "grpc", "server", "service-discovery", "tonic"]
 categories = ["network-programming", "asynchronous", "web-programming"]
 repository = "https://github.com/flare-im/flare-im-server-runtime"
-homepage = "https://github.com/flare-im/flare-im-server-runtime"
 documentation = "https://docs.rs/flare-im-server-runtime"
 readme = "README.md"
 
@@ -43,7 +42,7 @@ kafka = ["mq", "dep:rdkafka", "dep:prometheus"]
 # Transport.
 grpc = []
 http = ["dep:axum", "dep:tower-http"]
-discovery = []
+discovery = ["dep:etcd-client", "dep:reqwest"]
 
 # Descriptor-driven HTTP gateways and signed gRPC admission (`gateway` module).
 gateway = [
@@ -58,6 +57,7 @@ gateway = [
     "dep:prost-reflect",
     "dep:prost-types",
     "dep:regex",
+    "dep:reqwest",
 ]
 
 full = ["http", "grpc", "discovery", "nats", "kafka", "kv", "postgres", "auth", "telemetry", "proto", "gateway"]
@@ -73,7 +73,6 @@ tokio-util = "0.7"
 futures = "0.3"
 futures-util = "0.3"
 async-trait = "0.1"
-async-broadcast = "0.7"
 num_cpus = "1.16"
 
 # gRPC and HTTP
@@ -119,8 +118,8 @@ uuid = { version = "1.0", features = ["v4", "serde"] }
 rand = "0.8"
 
 # Service discovery and KV
-etcd-client = "0.17"
-reqwest = { version = "0.12", features = ["json", "stream"] }
+etcd-client = { version = "0.17", optional = true }
+reqwest = { version = "0.12", features = ["json", "stream"], optional = true }
 
 # Storage
 redis = { version = "0.32", features = ["tokio-comp", "connection-manager"], optional = true }
