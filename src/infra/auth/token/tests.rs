@@ -97,6 +97,56 @@ fn scoped_workload_contexts_mutually_reject_default_and_other_purposes() {
 }
 
 #[test]
+fn signed_context_never_outlives_the_original_credential() {
+    let (signer, verifier) = signed_context_services();
+    let identity = SignedContextIdentity::new(SignedActorType::User, "member", "app", "request");
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let claims = verifier
+        .verify(&signer.sign_until(&identity, now + 10).unwrap())
+        .unwrap();
+    assert_eq!(claims.exp, now + 10);
+    let claims = verifier
+        .verify(&signer.sign_until(&identity, now + 600).unwrap())
+        .unwrap();
+    assert_eq!(claims.exp - claims.iat, INTERNAL_CONTEXT_TTL_SECS);
+    assert!(signer.sign_until(&identity, now).is_err());
+}
+
+#[test]
+fn signed_context_console_literal_preserves_http_signing() {
+    let (private, _) = pem_pair(61);
+    let (signer, verifier) = SignedContextSigner::local_pair(&private, "console").unwrap();
+    // Keep this exhaustive: Console constructs the public identity by literal.
+    let identity = SignedContextIdentity {
+        actor_type: SignedActorType::Staff,
+        actor_id: "operator".into(),
+        app_id: "app".into(),
+        roles: vec![],
+        credential_id: None,
+        request_id: "console-request".into(),
+        tenant_id: None,
+        tenant_scope: None,
+        permission: Some("core:plugins:read".into()),
+        perm_version: Some(3),
+        additional_staff_permissions: vec![],
+        trace_id: None,
+        session_id: None,
+        device_id: None,
+        reason: None,
+    };
+    let path = "/api/v1/admin/plugin-admin/sample/read/query";
+    let token = signer.sign_http(&identity, "POST", path).unwrap();
+    let claims = verifier.verify_http(&token, "POST", path).unwrap();
+    assert_eq!(claims.exp - claims.iat, INTERNAL_CONTEXT_TTL_SECS);
+    assert_eq!(claims.permission, identity.permission);
+    assert!(verifier.verify_http(&token, "GET", path).is_err());
+    assert!(verifier.verify(&token).is_err());
+}
+
+#[test]
 fn signed_context_roundtrip_has_typed_actor_and_bounded_lifetime() {
     let (signer, verifier) = signed_context_services();
     let identity =

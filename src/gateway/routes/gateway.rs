@@ -314,7 +314,7 @@ where
             config.auth.admit_public(admission)?;
             None
         } else {
-            Some(config.auth.authenticate(admission).await?)
+            Some(config.auth.authenticate_for_rpc(admission).await?)
         };
         let data = to_bytes(body, binding.options.max_body_bytes as usize)
             .await
@@ -342,8 +342,8 @@ where
             None
         };
         let target = target.or(body_app.as_deref());
-        let identity = match authenticated {
-            Some(identity) => identity,
+        let caller = match authenticated {
+            Some(caller) => caller,
             None => {
                 let app = match effective.scope() {
                     Scope::App => {
@@ -352,19 +352,20 @@ where
                     _ => "deployment",
                 };
                 SignedContextIdentity::new(SignedActorType::Guest, "anonymous", app, &request_id)
+                    .into()
             }
         };
         let exchange = config.auth.exchange_request(ExchangeRequest {
             binding,
             message: &message,
-            identity: &identity,
+            identity: &caller.identity,
             headers: &parts.headers,
             peer_ip: source_ip,
         })?;
         let mut metadata = sign_rpc(
             &config.signer,
             &effective,
-            identity,
+            caller,
             target,
             evidence.audit_reason,
             evidence.idempotency_key,

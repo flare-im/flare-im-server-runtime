@@ -4,8 +4,8 @@ use std::{
 };
 
 use crate::infra::auth::{
-    KeySet, SignedActorType, SignedContextIdentity, SignedContextVerifier, TokenClaims,
-    TokenService,
+    KeySet, SignedActorType, SignedContextIdentity, SignedContextSigner, SignedContextVerifier,
+    TokenClaims, TokenService,
     api_key::{ApiKeyPepper, ApiKeyToken},
     api_key_policy::{ApiKeyGrant, ApiKeyPolicyError},
     token::public_key_fingerprint,
@@ -36,6 +36,38 @@ pub struct AuthRequest<'a> {
     pub source_ip: Option<IpAddr>,
 }
 
+/// A verified caller and the deadline that limits this RPC's signature.
+/// Only the identity is passed to credential exchange and authorization code.
+pub struct RpcAuthentication {
+    pub identity: SignedContextIdentity,
+    expires_at: Option<u64>,
+}
+
+impl RpcAuthentication {
+    pub fn until(identity: SignedContextIdentity, expires_at: u64) -> Self {
+        Self {
+            identity,
+            expires_at: Some(expires_at),
+        }
+    }
+
+    pub fn sign(&self, signer: &SignedContextSigner) -> Result<String> {
+        match self.expires_at {
+            Some(expiry) => signer.sign_until(&self.identity, expiry),
+            None => signer.sign(&self.identity),
+        }
+    }
+}
+
+impl From<SignedContextIdentity> for RpcAuthentication {
+    fn from(identity: SignedContextIdentity) -> Self {
+        Self {
+            identity,
+            expires_at: None,
+        }
+    }
+}
+
 /// A decoded request and the identity just admitted by the provider.
 pub struct ExchangeRequest<'a> {
     pub binding: &'a Binding,
@@ -55,6 +87,14 @@ pub trait AuthProvider: Send + Sync {
         &self,
         request: AuthRequest<'_>,
     ) -> Result<SignedContextIdentity, GatewayError>;
+
+    /// Providers backed by expiring access tokens retain the verified expiry here.
+    async fn authenticate_for_rpc(
+        &self,
+        request: AuthRequest<'_>,
+    ) -> Result<RpcAuthentication, GatewayError> {
+        self.authenticate(request).await.map(Into::into)
+    }
 
     /// Optional admission before reading the body of a public route.
     fn admit_public(&self, _request: AuthRequest<'_>) -> Result<(), GatewayError> {
@@ -111,6 +151,13 @@ impl AuthProvider for UserJwtProvider {
         &self,
         request: AuthRequest<'_>,
     ) -> Result<SignedContextIdentity, GatewayError> {
+        Ok(self.authenticate_for_rpc(request).await?.identity)
+    }
+
+    async fn authenticate_for_rpc(
+        &self,
+        request: AuthRequest<'_>,
+    ) -> Result<RpcAuthentication, GatewayError> {
         require_audience(&request, Audience::User)?;
         let material = self.material.require_fresh()?;
         let token = bearer(request.headers, 8192)?;
@@ -135,10 +182,11 @@ impl AuthProvider for UserJwtProvider {
         check_app(request.app, &app)?;
         let identity =
             SignedContextIdentity::new(SignedActorType::User, claims.sub, app, request.request_id);
-        Ok(match claims.device_id {
+        let identity = match claims.device_id {
             Some(device_id) => identity.with_device_id(device_id),
             None => identity,
-        })
+        };
+        Ok(RpcAuthentication::until(identity, claims.exp as u64))
     }
 }
 

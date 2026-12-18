@@ -8,8 +8,7 @@ use std::{
 
 use crate::base::context::Ctx;
 use crate::infra::auth::{
-    SignedActorType, SignedContextClaims, SignedContextIdentity, SignedContextSigner,
-    SignedContextVerifier,
+    SignedActorType, SignedContextClaims, SignedContextSigner, SignedContextVerifier,
 };
 use crate::transport::grpc::middleware::signed_context::{
     SIGNED_CONTEXT_HEADER, VerifiedContext, verify_signed_context_metadata,
@@ -25,6 +24,7 @@ use tonic::{Status, body::Body, metadata::MetadataMap};
 use tower::{Layer, Service};
 
 use crate::gateway::{
+    auth::RpcAuthentication,
     errors::GatewayError,
     routes::{Binding, Routes, string_at},
 };
@@ -67,11 +67,12 @@ pub(crate) fn validate_scope(
 pub(crate) fn sign_rpc(
     signer: &SignedContextSigner,
     policy: &Route,
-    mut identity: SignedContextIdentity,
+    mut caller: RpcAuthentication,
     target_app: Option<&str>,
     reason: Option<String>,
     key: Option<String>,
 ) -> Result<MetadataMap, GatewayError> {
+    let identity = &mut caller.identity;
     validate_scope(
         policy,
         identity.actor_type,
@@ -98,7 +99,7 @@ pub(crate) fn sign_rpc(
         }
     }
     let internal = || GatewayError::from_rpc(Status::internal("context signing failed"));
-    let token = signer.sign(&identity).map_err(|_| internal())?;
+    let token = caller.sign(signer).map_err(|_| internal())?;
     let mut metadata = MetadataMap::new();
     metadata.insert(
         SIGNED_CONTEXT_HEADER,

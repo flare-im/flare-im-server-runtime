@@ -56,7 +56,13 @@ impl SignedContextSigner {
     }
 
     pub fn sign(&self, identity: &SignedContextIdentity) -> Result<String> {
-        self.sign_target(identity, None)
+        self.sign_target(identity, None, None)
+    }
+
+    /// Restrict the existing RPC exp claim to the verified credential's Unix expiry.
+    /// An expired input cannot be rounded up into a new capability.
+    pub fn sign_until(&self, identity: &SignedContextIdentity, expires_at: u64) -> Result<String> {
+        self.sign_target(identity, None, Some(expires_at))
     }
 
     /// Sign the method and canonical path the HTTP recipient will actually receive.
@@ -73,13 +79,14 @@ impl SignedContextSigner {
                 "HTTP context requires an explicitly registered staff issuer"
             ));
         }
-        self.sign_target(identity, Some(target))
+        self.sign_target(identity, Some(target), None)
     }
 
     fn sign_target(
         &self,
         identity: &SignedContextIdentity,
         target: Option<Target>,
+        expires_at: Option<u64>,
     ) -> Result<String> {
         identity.validate()?;
         let key = self
@@ -88,13 +95,16 @@ impl SignedContextSigner {
             .as_ref()
             .ok_or_else(|| anyhow!("public-key verifier cannot sign tokens"))?;
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        let limit = now + INTERNAL_CONTEXT_TTL_SECS;
+        let exp = expires_at.map_or(limit, |expiry| expiry.min(limit));
+        ensure!(exp > now, "credential expired before context signing");
         let claims = SignedContextClaims {
             sub: identity.actor_id.clone(),
             iss: INTERNAL_CONTEXT_ISSUER.to_owned(),
             aud: self.2.clone(),
             token_use: self.3.clone(),
             iat: now,
-            exp: now + INTERNAL_CONTEXT_TTL_SECS,
+            exp,
             jti: Uuid::new_v4().to_string(),
             actor_type: identity.actor_type,
             actor_id: identity.actor_id.clone(),
